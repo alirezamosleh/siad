@@ -85,7 +85,7 @@ cp .env.example .env
   ENVIRONMENT=production
   MOODLE_HOST=siad.hu.jz.ac.ir
   MOODLE_URL=https://siad.hu.jz.ac.ir
-  MOODLE_REVERSEPROXY=yes
+  MOODLE_REVERSEPROXY=no
   MOODLE_SSLPROXY=yes
   ```
 - برای تست لوکال:

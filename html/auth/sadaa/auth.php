@@ -80,13 +80,14 @@ class auth_plugin_sadaa extends auth_plugin_base {
     public function loginpage_hook() {
         global $CFG, $SESSION;
 
-        // دریافت آدرس سرور احراز هویت از تنظیمات افزونه یا مقدار پیش‌فرض
-        $authservice = get_config('auth_sadaa', 'auth_service_url') ?: 'http://localhost:8016';
-        
+        // دریافت آدرس سرور احراز هویت (متغیر محیطی یا تنظیمات مودل، با پیش‌فرض رسمی سرور)
+        $authservice = getenv('AUTH_SERVICE_URL') ?: (get_config('auth_sadaa', 'auth_service_url') ?: 'https://auth.hu.jz.ac.ir');
+
         // بررسی عدم تکرار حلقه برای ارتباطات پشت‌صحنه سرویس لاگین
         if (!empty($authservice) && empty($_SERVER['HTTP_X_INTERNAL_BRIDGE']) && empty($_GET['internal_bridge'])) {
-            $wantsurl = !empty($SESSION->wantsurl) ? ('?wantsurl=' . urlencode($SESSION->wantsurl)) : '';
-            redirect($authservice . $wantsurl);
+            $separator = (strpos($authservice, '?') !== false) ? '&' : '?';
+            $wantsurl = !empty($SESSION->wantsurl) ? ($separator . 'wantsurl=' . urlencode($SESSION->wantsurl)) : '';
+            redirect(rtrim($authservice, '/') . $wantsurl);
         }
     }
 }
