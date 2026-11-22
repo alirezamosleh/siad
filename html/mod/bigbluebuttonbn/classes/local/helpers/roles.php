@@ -422,13 +422,34 @@ class roles {
     public static function participant_joined(string $meetingid, bool $ismoderator): void {
         $cache = cache::make_from_params(cache_store::MODE_APPLICATION, 'mod_bigbluebuttonbn', 'meetings_cache');
         $result = $cache->get($meetingid);
-        $meetinginfo = json_decode($result['meeting_info']);
+        if (empty($result) || !is_array($result) || !isset($result['meeting_info'])) {
+            return;
+        }
+
+        $meetinginfo = json_decode($result['meeting_info'], false);
+        if (is_array($meetinginfo)) {
+            $meetinginfo = (object) $meetinginfo;
+        }
+        if (!is_object($meetinginfo)) {
+            $meetinginfo = new stdClass();
+        }
+
+        if (!isset($meetinginfo->participantCount)) {
+            $meetinginfo->participantCount = 0;
+        }
+        if (!isset($meetinginfo->moderatorCount)) {
+            $meetinginfo->moderatorCount = 0;
+        }
+
         $meetinginfo->participantCount += 1;
         if ($ismoderator) {
             $meetinginfo->moderatorCount += 1;
         }
-        $cache->set($meetingid, ['creation_time' => $result['creation_time'],
-            'meeting_info' => json_encode($meetinginfo)]);
+
+        $cache->set($meetingid, [
+            'creation_time' => $result['creation_time'] ?? time(),
+            'meeting_info' => json_encode($meetinginfo),
+        ]);
     }
 
     /**

@@ -1,7 +1,6 @@
 """
 ================================================================================
 ارائه‌دهنده استاندارد احراز هویت باز و اوپن‌آی‌دی (OAuth 2.0 / OpenID Connect Provider)
-سامانه یادگیری الکترونیکی و احراز هویت هوشمند المصطفی
 ================================================================================
 
 توضیحات پروتکل:
@@ -12,15 +11,18 @@
 چرخه ارتباطی (OAuth 2.0 Authorization Code Flow):
   ۱. کاربر در مودل روی دکمه ورود کلیک می‌کند یا خودکار ریدایرکت می‌شود.
   ۲. مودل کاربر را به اندپوینت `/oauth/authorize` هدایت می‌نماید.
-  ۳. کاربر اطلاعات خود را وارد کرده و فرآیند احراز هویت سه‌لایه (اوراکل + مودل) انجام می‌شود.
-  ۴. یک کد کوتاه‌مدت یک‌بارمصرف (auth_code) صادر شده و کاربر با پارامترهای state و code به
-     کال‌بک مودل (`admin/oauth2callback.php`) بازگردانده می‌شود.
-  ۵. سرور مودل به صورت پشت‌صحنه (Server-to-Server) به اندپوینت `/oauth/token` وصل شده و کد را با
-     یک توکن امنیتی (access_token) مبادله می‌کند.
-  ۶. سرور مودل توکن را به اندپوینت `/oauth/userinfo` ارسال کرده، مشخصات کاربر را می‌گیرد و سشن
+  ۳. کلاینت‌آیدی و آدرس بازگشت (redirect_uri) اعتبارسنجی می‌شوند.
+  ۴. کاربر اطلاعات خود را وارد کرده و فرآیند احراز هویت سه‌لایه انجام می‌شود.
+  ۵. یک کد کوتاه‌مدت یک‌بارمصرف (auth_code) صادر شده و کاربر با پارامترهای state و code به
+     کال‌بک مودل بازگردانده می‌شود.
+  ۶. سرور مودل به صورت پشت‌صحنه (Server-to-Server) به اندپوینت `/oauth/token` وصل شده،
+     هویت کلاینت را اثبات کرده و کد را با یک توکن امنیتی (access_token) مبادله می‌کند.
+  ۷. سرور مودل توکن را به اندپوینت `/oauth/userinfo` ارسال کرده، مشخصات کاربر را می‌گیرد و سشن
      رسمی مودل را برای او برقرار می‌سازد.
 """
 
+import base64
+import json
 import logging
 import secrets
 import time
@@ -33,6 +35,8 @@ from pathlib import Path
 import jwt
 
 from app.config import get_settings
+from app.redis_client import get_redis
+from app.security import is_safe_redirect_url
 from app.services.auth_service import authenticate_user
 
 logger = logging.getLogger(__name__)
@@ -42,10 +46,41 @@ router = APIRouter(tags=["OAuth 2.0 / OpenID Connect Provider"])
 BASE_DIR = Path(__file__).resolve().parent.parent
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 
-# حافظه نگهداری موقت کدهای تایید یکبار مصرف و توکن‌های دسترسی
-# (در محیط‌های خوشه‌ای/چند سروری می‌توان این مقادیر را به Redis منتقل کرد)
-AUTH_CODES: Dict[str, Dict[str, Any]] = {}
-ACCESS_TOKENS: Dict[str, Dict[str, Any]] = {}
+
+async def store_auth_code(code: str, data: Dict[str, Any], ttl: int = 60) -> None:
+    """ذخیره کد یکبارمصرف احراز هویت با انقضای خودکار در ردیس."""
+    redis = get_redis()
+    await redis.setex(f"oauth:code:{code}", ttl, json.dumps(data))
+
+
+async def pop_auth_code(code: str) -> Optional[Dict[str, Any]]:
+    """استخراج و ابطال همزمان کد احراز هویت (اتمیک) جهت جلوگیری از Replay Attack."""
+    redis = get_redis()
+    try:
+        raw = await redis.getdel(f"oauth:code:{code}")
+    except Exception:
+        # Fallback for Redis servers without getdel
+        raw = await redis.get(f"oauth:code:{code}")
+        if raw:
+            await redis.delete(f"oauth:code:{code}")
+    if raw:
+        return json.loads(raw)
+    return None
+
+
+async def store_access_token(token: str, data: Dict[str, Any], ttl: int = 3600) -> None:
+    """ذخیره توکن دسترسی در ردیس با انقضای مشخص."""
+    redis = get_redis()
+    await redis.setex(f"oauth:token:{token}", ttl, json.dumps(data))
+
+
+async def get_access_token(token: str) -> Optional[Dict[str, Any]]:
+    """واکشی مشخصات توکن دسترسی از ردیس."""
+    redis = get_redis()
+    raw = await redis.get(f"oauth:token:{token}")
+    if raw:
+        return json.loads(raw)
+    return None
 
 
 @router.get("/.well-known/openid-configuration")
@@ -92,7 +127,26 @@ async def oauth_authorize(
     settings = get_settings()
 
     if response_type != "code":
-        raise HTTPException(status_code=400, detail="تنها نوع پاسخ response_type='code' پشتیبانی می‌شود.")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="تنها نوع پاسخ response_type='code' پشتیبانی می‌شود."
+        )
+
+    # اعتبارسنجی امنیتی شناسه کلاینت
+    if client_id != settings.OAUTH_CLIENT_ID:
+        logger.warning(f"درخواست غیرمجاز OAuth2: client_id='{client_id}' منطبق با تنظیمات سیستم نیست.")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="شناسه کلاینت درخواستی نامعتبر است (client_id mismatch)."
+        )
+
+    # اعتبارسنجی امنیتی آدرس کال‌بک بازگشت جهت جلوگیری از حمله Open Redirect
+    if not is_safe_redirect_url(redirect_uri):
+        logger.warning(f"درخواست غیرمجاز OAuth2: redirect_uri='{redirect_uri}' نامعتبر یا غیرمجاز است.")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="آدرس کال‌بک بازگشت (redirect_uri) نامعتبر یا خارج از دامنه مجاز سرور است."
+        )
 
     error_message = None
     if error == "invalid_credentials":
@@ -103,6 +157,7 @@ async def oauth_authorize(
         name="login.html",
         context={
             "app_name": settings.APP_NAME,
+            "moodle_url": settings.MOODLE_URL,
             "wantsurl": "",
             "usw_enabled": settings.USW_ENABLED,
             "error_message": error_message,
@@ -120,34 +175,44 @@ async def oauth_authorize_post(
     request: Request,
     username: str = Form(...),
     password: str = Form(...),
+    user_type: str = Form("student"),
     client_id: str = Form(...),
     redirect_uri: str = Form(...),
     state: Optional[str] = Form(None),
     scope: str = Form("openid profile email"),
 ):
     """
-    پردازش فرم ورود در حالت پروتکل OAuth 2.0.
-    
-    مراحل اجرا:
-      ۱. بررسی نام کاربری و رمز در خط لوله سه‌لایه (دانشجویان و اساتید در اوراکل -> کارمندان و مدیران در مودل).
-      ۲. در صورت عدم تطابق، نمایش پیام خطا در همان فرم.
-      ۳. در صورت تایید هویت، صدور کد احراز هویت کوتاه‌مدت (با اعتبار ۶۰ ثانیه).
-      ۴. ریدایرکت مرورگر به کال‌بک مودل همراه با کد صادره و پارامتر وضعیت رمزگذاری‌شده.
+    پردازش فرم ورود در حالت پروتکل OAuth 2.0 بر اساس دیتابیس انتخابی کاربر (دانشجو، استاد یا لوکال).
     """
     settings = get_settings()
 
-    # ۱. احراز هویت آبشاری در لایه‌های اوراکل و دیتابیس مودل
-    user = await authenticate_user(username, password)
+    # اعتبارسنجی شناسه کلاینت و آدرس کال‌بک
+    if client_id != settings.OAUTH_CLIENT_ID:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="شناسه کلاینت درخواستی نامعتبر است."
+        )
+
+    if not is_safe_redirect_url(redirect_uri):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="آدرس کال‌بک بازگشت نامعتبر است."
+        )
+
+    # ۱. احراز هویت منحصراً در دیتابیس انتخابی کاربر
+    user = await authenticate_user(username, password, user_type=user_type)
     if not user:
-        logger.warning(f"ورود OAuth ناموفق بود: اعتبارسنجی کاربر '{username}' در تمام لایه‌ها رد شد.")
+        logger.warning(f"ورود OAuth ناموفق بود: اعتبارسنجی کاربر '{username}' با نوع '{user_type}' رد شد.")
         return templates.TemplateResponse(
             request=request,
             name="login.html",
             context={
                 "app_name": settings.APP_NAME,
+                "moodle_url": settings.MOODLE_URL,
                 "error_message": "نام کاربری یا رمز عبور اشتباه است.",
                 "usw_enabled": settings.USW_ENABLED,
                 "oauth_mode": True,
+                "user_type": user_type,
                 "client_id": client_id,
                 "redirect_uri": redirect_uri,
                 "state": state or "",
@@ -155,9 +220,9 @@ async def oauth_authorize_post(
             }
         )
 
-    # ۲. تولید کد تایید یکبار مصرف و بسیار کوتاه‌مدت (۶۰ ثانیه اعتبار)
+    # ۲. تولید کد تایید یکبار مصرف و بسیار کوتاه‌مدت (۶۰ ثانیه اعتبار) در ردیس
     auth_code = secrets.token_urlsafe(32)
-    AUTH_CODES[auth_code] = {
+    code_data = {
         "user_id": user["id"],
         "username": user["username"],
         "email": user.get("email") or f"{user['username']}@local",
@@ -165,12 +230,10 @@ async def oauth_authorize_post(
         "lastname": user.get("lastname") or user["username"],
         "client_id": client_id,
         "redirect_uri": redirect_uri,
-        "expires_at": time.time() + 60,
     }
+    await store_auth_code(auth_code, code_data, ttl=60)
 
     # ۳. بازگرداندن کاربر به کال‌بک مودل با انکود صحیح پارامتر state
-    # نکته حیاتی: مقدار state حاوی کوئری‌های داخلی مودل (مانند sesskey) است؛
-    # لذا باید با quote به طور کامل URL Encode شود تا نشست در مودل باطل نگردد.
     sep = "&" if "?" in redirect_uri else "?"
     callback_url = f"{redirect_uri}{sep}code={auth_code}"
     if state:
@@ -182,6 +245,7 @@ async def oauth_authorize_post(
 
 @router.post("/oauth/token")
 async def oauth_token(
+    request: Request,
     grant_type: str = Form(...),
     code: str = Form(...),
     redirect_uri: Optional[str] = Form(None),
@@ -189,49 +253,74 @@ async def oauth_token(
     client_secret: Optional[str] = Form(None),
 ):
     """
-    اندپوینت مبادله توکن (Token Endpoint).
-    این فراخوانی به صورت پشت‌صحنه (سرور به سرور) توسط مودل انجام می‌شود:
-      - مودل کد یکبارمصرف مرحله قبل را تحویل می‌دهد.
-      - سرویس ما کد را ابطال کرده و در ازای آن یک access_token معتبر (یک ساعته)
-        و یک شناسه استاندارد OpenID (ID Token با امضای HS256) صادر می‌کند.
+    اندپوینت مبادله توکن (Token Endpoint) با اعتبارسنجی دقیق طبق RFC 6749.
+    
+    الزامات امنیتی:
+      ۱. اعتبارسنجی هویت کلاینت (client_id و client_secret از طریق Form یا هدر Basic Auth).
+      ۲. تطابق دقیق redirect_uri ارسالی با مقدار مرحله ایجاد کد.
+      ۳. استخراج و ابطال یک‌باره کد احراز هویت از ردیس.
     """
     settings = get_settings()
 
     if grant_type != "authorization_code":
         raise HTTPException(
-            status_code=400,
+            status_code=status.HTTP_400_BAD_REQUEST,
             detail={"error": "unsupported_grant_type", "error_description": "تنها grant_type='authorization_code' پشتیبانی می‌شود."}
         )
 
-    # استخراج و ابطال بلافاصله کد (جهت جلوگیری از Replay Attack)
-    code_data = AUTH_CODES.pop(code, None)
+    # ۱. استخراج و اعتبارسنجی مشخصات کلاینت (پشتیبانی همزمان از Form Body و HTTP Basic Auth)
+    req_client_id = client_id
+    req_client_secret = client_secret
+
+    auth_header = request.headers.get("Authorization")
+    if auth_header and auth_header.startswith("Basic "):
+        try:
+            b64_creds = auth_header[6:].strip()
+            decoded = base64.b64decode(b64_creds).decode("utf-8")
+            if ":" in decoded:
+                req_client_id, req_client_secret = decoded.split(":", 1)
+        except Exception:
+            pass
+
+    if req_client_id != settings.OAUTH_CLIENT_ID or req_client_secret != settings.OAUTH_CLIENT_SECRET:
+        logger.warning(f"خطای احراز هویت کلاینت در /oauth/token: client_id='{req_client_id}'")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"error": "invalid_client", "error_description": "شناسه یا کلید محرمانه کلاینت نامعتبر است."}
+        )
+
+    # ۲. استخراج و ابطال بلافاصله کد از ردیس (جهت جلوگیری از Replay Attack)
+    code_data = await pop_auth_code(code)
     if not code_data:
         raise HTTPException(
-            status_code=400,
-            detail={"error": "invalid_grant", "error_description": "کد احراز هویت نامعتبر است یا قبلاً استفاده شده است."}
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"error": "invalid_grant", "error_description": "کد احراز هویت نامعتبر است، قبلاً استفاده شده یا منقضی گردیده است."}
         )
 
-    if code_data["expires_at"] < time.time():
-        raise HTTPException(
-            status_code=400,
-            detail={"error": "invalid_grant", "error_description": "کد احراز هویت منقضی گردیده است."}
-        )
+    # ۳. تطابق redirect_uri ارسالی با مقدار زمان ثبت کد (RFC 6749 Section 4.1.3)
+    if redirect_uri and code_data.get("redirect_uri"):
+        if redirect_uri.strip() != code_data["redirect_uri"].strip():
+            logger.warning(f"تضاد redirect_uri در مبادله توکن: ارسالی='{redirect_uri}'، ثبت‌شده='{code_data['redirect_uri']}'")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={"error": "invalid_grant", "error_description": "آدرس redirect_uri با مقدار اولیه هنگام صدور کد همخوانی ندارد."}
+            )
 
-    # صدور Access Token و ذخیره موقت مشخصات کاربر
+    # ۴. صدور Access Token و ذخیره در ردیس
     access_token = secrets.token_urlsafe(32)
     now = int(time.time())
     expires_in = 3600
 
-    ACCESS_TOKENS[access_token] = {
+    token_data = {
         "user_id": code_data["user_id"],
         "username": code_data["username"],
         "email": code_data["email"],
         "firstname": code_data["firstname"],
         "lastname": code_data["lastname"],
-        "expires_at": now + expires_in,
     }
+    await store_access_token(access_token, token_data, ttl=expires_in)
 
-    # صدور شناسه دیجیتال JWT منطبق با استاندارد OpenID Connect
+    # ۵. صدور شناسه دیجیتال JWT منطبق با استاندارد OpenID Connect
     id_token_payload = {
         "iss": settings.AUTH_SERVICE_URL.rstrip("/"),
         "sub": code_data["username"],
@@ -258,19 +347,15 @@ async def oauth_token(
 async def oauth_userinfo(request: Request):
     """
     اندپوینت استعلام مشخصات کاربر (UserInfo Endpoint).
-    این فراخوانی به صورت سرور به سرور توسط مودل انجام می‌شود:
-      - مودل توکن Bearer را در هدر Authorization ارسال می‌کند.
-      - سرویس مشخصات هویتی کاربر را بازمی‌گرداند.
-      - مودل این فیلدها را بر اساس نگاشت تنظیم‌شده (sub, preferred_username, email, given_name, family_name)
-        با جدول کاربران خود تطبیق داده و سشن کاربر را ایجاد می‌کند.
+    این فراخوانی به صورت سرور به سرور توسط مودل انجام می‌شود.
     """
     auth_header = request.headers.get("Authorization") or ""
     if not auth_header.startswith("Bearer "):
         raise HTTPException(status_code=401, detail="توکن دسترسی Bearer ارسال نشده یا نامعتبر است.")
 
     token = auth_header[7:].strip()
-    token_data = ACCESS_TOKENS.get(token)
-    if not token_data or token_data["expires_at"] < time.time():
+    token_data = await get_access_token(token)
+    if not token_data:
         raise HTTPException(status_code=401, detail="توکن دسترسی منقضی شده یا در سیستم موجود نیست.")
 
     return {
@@ -282,3 +367,15 @@ async def oauth_userinfo(request: Request):
         "given_name": token_data["firstname"],
         "family_name": token_data["lastname"],
     }
+
+
+@router.get("/oauth/jwks")
+async def oauth_jwks():
+    """
+    مجموعه کلیدهای وب جیسون (JSON Web Key Set - JWKS Endpoint).
+    این اندپوینت طبق سند /.well-known/openid-configuration معرفی می‌شود.
+    از آنجا که امضای ID Token با الگوریتم متقارن HS256 و کلید مشترک انجام می‌گیرد،
+    کلید نامتقارن RSA عمومی در این آرایه قرار ندارد، اما وجود این اندپوینت برای
+    تکمیل استاندارد OIDC و جلوگیری از خطای 404 در مودل الزامی است.
+    """
+    return {"keys": []}

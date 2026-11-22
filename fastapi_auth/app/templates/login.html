@@ -1,144 +1,3459 @@
-{% extends "base.html" %}
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="color-scheme" content="light" />
+    <meta name="theme-color" content="#b83e66" />
+    <title>{{ app_name or "ورود یکپارچه به سامانه‌ها" }}</title>
+    <style>
+      :root {
+        --teal: #12a0a0;
+        --teal-d: #0e6b6f;
+        --teal-dd: #0b4a4d;
+        --teal-l: #d7efee;
+        --blue: #5b3a8c;
+        --blue-d: #43296d;
+        --lilac: #d9c9f2;
+        --cream: #fbf6ea;
+        --cream-2: #f3ead3;
+        --paper: #fffdf8;
+        --gold: #d4a93f;
+        --gold-d: #8a6a1c;
+        --gold-l: #fbefc9;
+        --rose: #e8a0aa;
+        --rose-d: #b83e66;
+        --rose-dd: #8f2d4e;
+        --blush: #fde8ee;
+        --blush-2: #f9d3df;
+        --ink: #2b2030;
+        --muted: #47625f;
+        --err: #a3231f;
+        --err-bg: #fdeceb;
+        --ok: #14683b;
+        --ok-bg: #e6f5ec;
+        --warn: #8a6a1c;
+        --warn-bg: #fff6df;
+        --info: #0e6b6f;
+        --info-bg: #e2f4f3;
+        --radius: 24px;
+        --font:
+          "Vazirmatn Variable", "Vazirmatn", "Vazir", Tahoma, "Segoe UI",
+          system-ui, sans-serif;
 
-{# 
-  صفحه ورود یکپارچه سامانه آموزش و یادگیری (Unified Login Page).
-  
-  این قالب به دو صورت رندر می‌شود:
-    ۱. حالت مستقیم (Direct Mode): کاربر مستقیماً به http://localhost:8016 مراجعه کرده است.
-       پس از تایید هویت، بلیت امن SSO تولید شده و به auth/sadaa/sso.php منتقل می‌شود.
-    ۲. حالت پروتکل استاندارد OAuth 2.0 (OAuth Mode): کاربر از صفحه ورود مودل به این صفحه هدایت شده است.
-       پس از تایید هویت، کد مجوز (Authorization Code) به redirect_uri بازگردانده می‌شود.
-#}
+        --kashi: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23f3ead3'/%3E%3Cpath d='M0 0H32V32H0Z' fill='%23f9d3df'/%3E%3Cpath d='M32 32H64V64H32Z' fill='%23f9d3df'/%3E%3Cpath d='M32 0H64V32H32Z' fill='%23d9c9f2'/%3E%3Cpath d='M0 32H32V64H0Z' fill='%23d7efee'/%3E%3Cpath d='M32 8L38 24L54 32L38 40L32 56L26 40L10 32L26 24Z' fill='%23b83e66' fill-opacity='.88' stroke='%238d3452' stroke-width='.6'/%3E%3Cpath d='M32 17L36 28L47 32L36 36L32 47L28 36L17 32L28 28Z' fill='%23d4a93f'/%3E%3Ccircle cx='32' cy='32' r='3.5' fill='%23fffdf8'/%3E%3Ccircle cx='32' cy='32' r='1.5' fill='%23b83e66'/%3E%3Cpath d='M0 0H64V64H0Z' fill='none' stroke='%238a6a1c' stroke-opacity='.55' stroke-width='1.5'/%3E%3Cpath d='M32 0V64M0 32H64' stroke='%23fffdf8' stroke-opacity='.65' stroke-width='1'/%3E%3C/svg%3E");
+      }
 
-{% block title %}ورود به سامانه{% endblock %}
-{% block page_title %}ورود به سامانه آموزشی{% endblock %}
-{% block page_subtitle %}لطفاً جهت دسترسی به کلاس‌ها و دوره‌ها وارد شوید{% endblock %}
+      * {
+        box-sizing: border-box;
+      }
 
-{% block content %}
-{# کادر نمایش خطاهای سمت سرور #}
-{% if error_message %}
-<div class="alert alert-error" role="alert">
-    {{ error_message }}
-</div>
-{% endif %}
+      html,
+      body {
+        margin: 0;
+        min-height: 100%;
+      }
 
-{# بخش اتصال به پنجره ملی خدمات دولت هوشمند (USW / MSRT) در صورت فعال بودن #}
-{% if usw_enabled %}
-<div class="usw-section">
-    <a href="/auth/usw/login{% if oauth_mode %}?oauth_mode=1&client_id={{ client_id }}&redirect_uri={{ redirect_uri }}&state={{ state }}{% elif wantsurl %}?wantsurl={{ wantsurl }}{% endif %}" class="btn btn-usw">
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-        </svg>
-        <span>ورود از طریق پنجره واحد دولت من (USW)</span>
-    </a>
-</div>
+      html {
+        scrollbar-width: thin;
+        scrollbar-color: var(--rose-d) var(--blush);
+      }
 
-<div class="divider">
-    <span>یا ورود مستقیم</span>
-</div>
-{% endif %}
+      body {
+        font-family: var(--font);
+        color: var(--ink);
+        line-height: 1.7;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 38px 24px;
+        background-image: url("/static/c6812e142026361.625f3256d5794.webp");
+        background-size: 150px;
+        background-repeat: repeat;
+      }
 
-{# منوی تب‌ها جهت انتخاب روش ورود: رمز عبور یا کد یکبار مصرف پیامکی #}
-<div class="auth-tabs" role="tablist">
-    <button type="button" class="auth-tab-btn active" id="tab-password-btn" data-target="password-panel" role="tab" aria-selected="true">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
-            <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
-        </svg>
-        <span>ورود با رمز عبور</span>
-    </button>
-    <button type="button" class="auth-tab-btn" id="tab-otp-btn" data-target="otp-panel" role="tab" aria-selected="false">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="5" y="2" width="14" height="20" rx="2" ry="2"/>
-            <line x1="12" y1="18" x2="12.01" y2="18"/>
-        </svg>
-        <span>ورود با کد یکبار مصرف (پیامک)</span>
-    </button>
-</div>
+      ::-webkit-scrollbar {
+        width: 11px;
+        height: 11px;
+      }
 
-{# تب ۱: پنل ورود سنتی با نام کاربری و کلمه عبور #}
-<div id="password-panel" class="auth-panel">
-    {% if oauth_mode %}
-    {# ارسال فرم مستقیم POST در سناریوی احراز هویت OAuth2 مودل #}
-    <form id="oauth-login-form" class="auth-form" action="/oauth/authorize" method="post">
-        <input type="hidden" name="client_id" value="{{ client_id }}">
-        <input type="hidden" name="redirect_uri" value="{{ redirect_uri }}">
-        <input type="hidden" name="state" value="{{ state }}">
-        <input type="hidden" name="scope" value="{{ scope }}">
+      ::-webkit-scrollbar-track {
+        background: var(--blush);
+        border-radius: 99px;
+      }
 
-        <div class="form-group">
-            <label for="username">نام کاربری، شماره دانشجویی یا کد ملی</label>
-            <input type="text" id="username" name="username" class="form-control" required placeholder="مثال: 0012345678" autocomplete="username" autofocus>
+      ::-webkit-scrollbar-thumb {
+        background: linear-gradient(var(--rose), var(--rose-d));
+        border: 3px solid var(--blush);
+        border-radius: 99px;
+      }
+
+      ::-webkit-scrollbar-thumb:hover {
+        background: var(--rose-dd);
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+
+      button,
+      input {
+        font: inherit;
+      }
+
+      button {
+        cursor: pointer;
+      }
+
+      button:disabled {
+        cursor: not-allowed;
+        opacity: 0.65;
+      }
+
+      :focus-visible {
+        outline: 3px solid var(--gold);
+        outline-offset: 2px;
+      }
+
+      .tile-frame {
+        position: fixed;
+        inset: 0;
+        z-index: 4;
+        pointer-events: none;
+        border: 14px solid transparent;
+        border-image: var(--kashi) 16 round;
+        filter: drop-shadow(0 6px 14px rgba(143, 45, 78, 0.18));
+      }
+
+      .tile-frame::after {
+        content: "";
+        position: absolute;
+        inset: -14px;
+        border: 1px solid rgba(212, 169, 63, 0.75);
+        border-radius: 8px;
+        box-shadow: inset 0 0 0 2px rgba(255, 253, 248, 0.65);
+      }
+
+      .skyline {
+        position: fixed;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        width: 100%;
+        height: 180px;
+        pointer-events: none;
+        z-index: 0;
+        opacity: 0.5;
+      }
+
+      .petals {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        z-index: 0;
+        overflow: hidden;
+        contain: strict;
+      }
+
+      .petals i {
+        position: absolute;
+        top: -30px;
+        width: 14px;
+        height: 18px;
+        background: #f4a6bd;
+        opacity: 0.7;
+        border-radius: 80% 0 80% 0;
+        animation: fall 12s linear infinite;
+        will-change: transform;
+      }
+
+      .petals i:nth-child(2n) {
+        background: #f9c7d6;
+        width: 11px;
+        height: 14px;
+      }
+
+      .petals i:nth-child(3n) {
+        background: #d9c9f2;
+      }
+
+      .petals i:nth-child(1) {
+        left: 6%;
+        animation-delay: 0s;
+        animation-duration: 13s;
+      }
+
+      .petals i:nth-child(2) {
+        left: 18%;
+        animation-delay: 3s;
+        animation-duration: 15s;
+      }
+
+      .petals i:nth-child(3) {
+        left: 31%;
+        animation-delay: 6s;
+        animation-duration: 12s;
+      }
+
+      .petals i:nth-child(4) {
+        left: 46%;
+        animation-delay: 1.5s;
+        animation-duration: 16s;
+      }
+
+      .petals i:nth-child(5) {
+        left: 60%;
+        animation-delay: 8s;
+        animation-duration: 13s;
+      }
+
+      .petals i:nth-child(6) {
+        left: 73%;
+        animation-delay: 4s;
+        animation-duration: 14s;
+      }
+
+      .petals i:nth-child(7) {
+        left: 86%;
+        animation-delay: 9s;
+        animation-duration: 12s;
+      }
+
+      .petals i:nth-child(8) {
+        left: 94%;
+        animation-delay: 2s;
+        animation-duration: 15s;
+      }
+
+      @keyframes fall {
+        0% {
+          transform: translate(0, 0) rotate(0);
+        }
+
+        50% {
+          transform: translate(28px, 55vh) rotate(180deg);
+        }
+
+        100% {
+          transform: translate(-18px, 110vh) rotate(360deg);
+        }
+      }
+
+      .wrap {
+        position: relative;
+        z-index: 1;
+        width: 100%;
+        max-width: 520px;
+        margin: 0 auto;
+      }
+
+      .card {
+        position: relative;
+        background: linear-gradient(180deg, #fffafb, #fffdf8 40%);
+        border-radius: var(--radius);
+        padding: 26px 24px 20px;
+        border: 3px solid var(--gold);
+        box-shadow:
+          0 0 0 5px var(--blush-2),
+          0 20px 50px rgba(184, 62, 102, 0.22);
+      }
+
+      .card::before {
+        content: "";
+        position: absolute;
+        inset-inline: 0;
+        top: 0;
+        height: 14px;
+        background: radial-gradient(
+            circle at 11px 0,
+            var(--rose-d) 10px,
+            transparent 11px
+          )
+          0 0/22px 14px repeat-x;
+        border-radius: var(--radius) var(--radius) 0 0;
+      }
+
+      .topbar {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        margin: 4px 0 8px;
+      }
+
+      .top-actions {
+        display: flex;
+        gap: 6px;
+      }
+
+      .chip {
+        font-size: 0.8rem;
+        color: var(--rose-dd);
+        background: var(--blush);
+        border: 1px solid #f1c4d2;
+        border-radius: 999px;
+        padding: 5px 12px;
+        min-height: 34px;
+      }
+
+      .chip:hover {
+        background: var(--blush-2);
+      }
+
+      .chip[aria-pressed="true"] {
+        background: var(--rose-d);
+        color: #fff;
+        border-color: var(--rose-d);
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin: 2px 0 10px;
+      }
+
+      .brand-logo {
+        width: 46px;
+        height: 46px;
+        flex: none;
+      }
+
+      .brand-name {
+        margin: 0;
+        font-size: 1.08rem;
+        font-weight: 800;
+        color: var(--blue);
+        line-height: 1.4;
+      }
+
+      .brand-sub {
+        margin: 0;
+        font-size: 0.76rem;
+        color: var(--muted);
+      }
+
+      .brand-en {
+        display: block;
+        font-size: 0.68rem;
+        color: var(--teal-d);
+        letter-spacing: 0.02em;
+      }
+
+      .tabs {
+        display: flex;
+        gap: 4px;
+        padding: 4px;
+        background: var(--blush);
+        border-radius: 999px;
+        margin: 8px 0 6px;
+      }
+
+      .tab {
+        flex: 1;
+        font-weight: 700;
+        font-size: 0.92rem;
+        border: 0;
+        background: transparent;
+        color: var(--rose-dd);
+        padding: 9px 12px;
+        border-radius: 999px;
+        display: inline-flex;
+        gap: 7px;
+        align-items: center;
+        justify-content: center;
+        transition:
+          background 0.2s,
+          color 0.2s,
+          box-shadow 0.2s;
+      }
+
+      .tab:not([aria-selected="true"]):hover {
+        background: var(--blush-2);
+      }
+
+      .tab[aria-selected="true"] {
+        background: linear-gradient(135deg, #cf4a75, var(--rose-d));
+        color: #fff;
+        box-shadow: 0 3px 0 var(--rose-dd);
+      }
+
+      .tab svg {
+        flex: none;
+      }
+
+      .count {
+        font-size: 0.72rem;
+        min-width: 20px;
+        padding: 0 6px;
+        border-radius: 999px;
+        background: var(--gold);
+        color: #4a3608;
+        line-height: 20px;
+        text-align: center;
+      }
+
+      .tab[aria-selected="true"] .count {
+        background: #fff;
+        color: var(--rose-dd);
+      }
+
+      .panel-in {
+        animation: panelIn 0.3s ease;
+      }
+
+      @keyframes panelIn {
+        from {
+          opacity: 0;
+          transform: translateY(8px);
+        }
+      }
+
+      .eslimi {
+        display: block;
+        margin: 4px auto 0;
+        width: 170px;
+        height: 14px;
+      }
+
+      .steps {
+        display: flex;
+        justify-content: center;
+        gap: 6px;
+        margin: 8px 0 2px;
+        font-size: 0.74rem;
+        color: var(--muted);
+      }
+
+      .step {
+        padding: 2px 10px;
+        border-radius: 999px;
+        border: 1px solid #efd3dc;
+        background: #fff;
+      }
+
+      .step[aria-current="step"] {
+        background: var(--rose-d);
+        color: #fff;
+        border-color: var(--rose-d);
+      }
+
+      .step.done {
+        background: var(--gold-l);
+        color: var(--gold-d);
+        border-color: var(--gold);
+      }
+
+      .mascot-box {
+        position: relative;
+        display: flex;
+        justify-content: center;
+        margin: 2px 0 0;
+        height: 236px;
+      }
+
+      .campus-bg {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+      }
+
+      .mascot {
+        position: relative;
+        z-index: 2;
+        width: 200px;
+        height: 230px;
+        overflow: visible;
+        animation: float 4s ease-in-out infinite;
+      }
+
+      @keyframes float {
+        50% {
+          transform: translateY(-3px);
+        }
+      }
+
+      .flower {
+        position: absolute;
+        z-index: 3;
+        bottom: 4px;
+        inset-inline-start: 2px;
+        width: 52px;
+        height: 72px;
+      }
+
+      .flower .sway {
+        transform-box: fill-box;
+        transform-origin: 50% 100%;
+        animation: sway 3.5s ease-in-out infinite;
+      }
+
+      @keyframes sway {
+        50% {
+          transform: rotate(5deg);
+        }
+      }
+
+      .tea {
+        position: absolute;
+        z-index: 3;
+        bottom: 6px;
+        inset-inline-end: 4px;
+        width: 52px;
+        height: 72px;
+      }
+
+      .steam path {
+        stroke: #9bb;
+        stroke-width: 2.5;
+        fill: none;
+        stroke-linecap: round;
+        opacity: 0;
+        animation: steam 3s infinite;
+      }
+
+      .steam path:nth-child(2) {
+        animation-delay: 0.9s;
+      }
+
+      .steam path:nth-child(3) {
+        animation-delay: 1.8s;
+      }
+
+      @keyframes steam {
+        0% {
+          opacity: 0;
+          transform: translateY(6px);
+        }
+
+        40% {
+          opacity: 0.8;
+        }
+
+        100% {
+          opacity: 0;
+          transform: translateY(-8px);
+        }
+      }
+
+      .arm-l {
+        transform-box: view-box;
+        transform-origin: 62px 104px;
+        transition: transform 0.45s cubic-bezier(0.3, 1.3, 0.5, 1);
+      }
+
+      .arm-r {
+        transform-box: view-box;
+        transform-origin: 138px 104px;
+        transition: transform 0.45s cubic-bezier(0.3, 1.3, 0.5, 1);
+      }
+
+      .lid {
+        transform-box: fill-box;
+        transform-origin: 50% 0;
+        transform: scaleY(0);
+        fill: #f1c7a1;
+      }
+
+      .pupil-g {
+        transition: transform 0.25s ease;
+      }
+
+      .m {
+        display: none;
+      }
+
+      .m-smile {
+        display: inline;
+      }
+
+      .key,
+      .book,
+      .qmark,
+      .spark {
+        opacity: 0;
+        transition: opacity 0.3s;
+      }
+
+      .key {
+        opacity: 1;
+      }
+
+      .spark {
+        transform-box: fill-box;
+        transform-origin: center;
+      }
+
+      .brow {
+        transition: transform 0.3s;
+      }
+
+      .mascot.idle .arm-l {
+        animation: wave 2.4s ease-in-out 0.5s 1;
+      }
+
+      @keyframes wave {
+        0% {
+          transform: rotate(0);
+        }
+
+        15% {
+          transform: rotate(122deg);
+        }
+
+        30% {
+          transform: rotate(142deg);
+        }
+
+        45% {
+          transform: rotate(118deg);
+        }
+
+        60% {
+          transform: rotate(142deg);
+        }
+
+        75% {
+          transform: rotate(122deg);
+        }
+
+        100% {
+          transform: rotate(0);
+        }
+      }
+
+      .mascot.idle .lid,
+      .mascot.typing .lid {
+        animation: blink 5s infinite;
+      }
+
+      @keyframes blink {
+        0%,
+        93%,
+        100% {
+          transform: scaleY(0);
+        }
+
+        96% {
+          transform: scaleY(1);
+        }
+      }
+
+      .mascot.typing .arm-l {
+        transform: rotate(-16deg);
+      }
+
+      .mascot.typing .arm-r {
+        transform: rotate(16deg);
+      }
+
+      .mascot.hiding .arm-l {
+        transform: rotate(-156deg);
+      }
+
+      .mascot.hiding .arm-r {
+        transform: rotate(156deg);
+      }
+
+      .mascot.hiding .key {
+        opacity: 0;
+      }
+
+      .mascot.wrong {
+        animation: shake 0.5s;
+      }
+
+      @keyframes shake {
+        20% {
+          transform: translateX(-7px);
+        }
+
+        40% {
+          transform: translateX(7px);
+        }
+
+        60% {
+          transform: translateX(-5px);
+        }
+
+        80% {
+          transform: translateX(5px);
+        }
+      }
+
+      .mascot.wrong .arm-r {
+        animation: scratch 0.45s ease-in-out infinite alternate;
+      }
+
+      @keyframes scratch {
+        from {
+          transform: rotate(170deg);
+        }
+
+        to {
+          transform: rotate(188deg);
+        }
+      }
+
+      .mascot.wrong .key {
+        opacity: 0;
+      }
+
+      .mascot.wrong .qmark {
+        opacity: 1;
+      }
+
+      .mascot.wrong .m-smile {
+        display: none;
+      }
+
+      .mascot.wrong .m-wavy {
+        display: inline;
+      }
+
+      .mascot.wrong .brow-l {
+        transform: translateY(-3px) rotate(-6deg);
+        transform-box: fill-box;
+        transform-origin: center;
+      }
+
+      .mascot.loading .arm-l {
+        transform: rotate(-35deg);
+      }
+
+      .mascot.loading .arm-r {
+        transform: rotate(35deg);
+      }
+
+      .mascot.loading .book {
+        opacity: 1;
+      }
+
+      .mascot.loading .key {
+        opacity: 0;
+      }
+
+      .page {
+        transform-box: view-box;
+        transform-origin: 100px 0;
+        animation: flip 1.1s ease-in-out infinite;
+      }
+
+      @keyframes flip {
+        0% {
+          transform: scaleX(1);
+        }
+
+        50%,
+        100% {
+          transform: scaleX(-1);
+        }
+      }
+
+      .mascot.success {
+        animation: hop 0.6s 2;
+      }
+
+      @keyframes hop {
+        40% {
+          transform: translateY(-14px);
+        }
+      }
+
+      .mascot.success .arm-l {
+        transform: rotate(130deg);
+      }
+
+      .mascot.success .arm-r {
+        transform: rotate(-130deg);
+      }
+
+      .mascot.success .key {
+        opacity: 0;
+      }
+
+      .mascot.success .m-smile {
+        display: none;
+      }
+
+      .mascot.success .m-open {
+        display: inline;
+      }
+
+      .mascot.success .spark {
+        animation: twinkle 1s infinite;
+      }
+
+      @keyframes twinkle {
+        0%,
+        100% {
+          opacity: 0.15;
+          transform: scale(0.8);
+        }
+
+        50% {
+          opacity: 1;
+          transform: scale(1.3);
+        }
+      }
+
+      .mascot.serious {
+        animation: none;
+      }
+
+      .mascot.serious .arm-l {
+        transform: rotate(-32deg);
+      }
+
+      .mascot.serious .arm-r {
+        transform: rotate(32deg);
+      }
+
+      .mascot.serious .key {
+        opacity: 0;
+      }
+
+      .mascot.serious .m-smile {
+        display: none;
+      }
+
+      .mascot.serious .m-flat {
+        display: inline;
+      }
+
+      h1 {
+        font-size: 1.28rem;
+        margin: 0;
+        text-align: center;
+        color: var(--blue);
+      }
+
+      .sub {
+        margin: 2px 0 12px;
+        text-align: center;
+        color: var(--muted);
+        font-size: 0.94rem;
+        min-height: 1.7em;
+      }
+
+      label {
+        display: block;
+        font-size: 0.9rem;
+        font-weight: 700;
+        margin: 12px 0 4px;
+        color: var(--blue);
+      }
+
+      .field {
+        position: relative;
+      }
+
+      input {
+        width: 100%;
+        padding: 12px 16px;
+        border-radius: 12px;
+        border: 2px solid #0e6b6f;
+        background: #fff;
+        color: var(--ink);
+        font-size: 16px;
+      }
+
+      input[dir="ltr"] {
+        text-align: left;
+      }
+
+      input:focus {
+        outline: none;
+        border-color: var(--rose-d);
+        box-shadow: 0 0 0 4px rgba(184, 62, 102, 0.18);
+      }
+
+      input[aria-invalid="true"] {
+        border-color: var(--err);
+      }
+
+      .toggle {
+        position: absolute;
+        top: 50%;
+        transform: translateY(-50%);
+        inset-inline-end: 10px;
+        background: none;
+        border: 0;
+        font-size: 0.8rem;
+        color: var(--rose-dd);
+        padding: 6px 8px;
+        border-radius: 8px;
+      }
+
+      .has-toggle {
+        padding-inline-end: 64px;
+      }
+
+      .hint {
+        font-size: 0.78rem;
+        color: var(--muted);
+        margin: 6px 2px 0;
+      }
+
+      .hint.warn {
+        color: var(--warn);
+      }
+
+      .check {
+        display: flex;
+        gap: 8px;
+        align-items: flex-start;
+        font-size: 0.82rem;
+        color: var(--muted);
+        margin: 10px 0 0;
+        cursor: pointer;
+      }
+
+      .check input {
+        width: 17px;
+        height: 17px;
+        margin-top: 4px;
+        accent-color: var(--rose-d);
+        flex: none;
+      }
+
+      .btn {
+        font-weight: 800;
+        width: 100%;
+        border: 0;
+        margin-top: 16px;
+        padding: 13px;
+        border-radius: 999px;
+        color: #fff;
+        background: linear-gradient(135deg, #cf4a75, var(--rose-d));
+        box-shadow: 0 4px 0 var(--rose-dd);
+        transition:
+          transform 0.1s,
+          box-shadow 0.1s,
+          filter 0.2s;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+      }
+
+      .btn:hover:not(:disabled) {
+        filter: brightness(1.07);
+      }
+
+      .btn:active:not(:disabled) {
+        transform: translateY(3px);
+        box-shadow: 0 1px 0 var(--rose-dd);
+      }
+
+      .btn.alt {
+        background: #fff;
+        color: var(--blue);
+        border: 2px solid var(--blue);
+        box-shadow: none;
+        margin-top: 10px;
+      }
+
+      .btn.alt:hover:not(:disabled) {
+        background: var(--blush);
+      }
+
+      .btn.ghost {
+        background: transparent;
+        color: var(--rose-dd);
+        border: 2px solid #efc3d1;
+        box-shadow: none;
+      }
+
+      .btn.small {
+        width: auto;
+        padding: 9px 16px;
+        font-size: 0.86rem;
+        margin-top: 0;
+      }
+
+      .row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+        margin-top: 12px;
+        font-size: 0.86rem;
+        flex-wrap: wrap;
+      }
+
+      a {
+        color: var(--rose-dd);
+      }
+
+      .linkbtn {
+        border: 0;
+        background: none;
+        color: var(--rose-dd);
+        font-size: 0.84rem;
+        font-weight: 700;
+        padding: 4px;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+
+      .divider {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        color: #6b817f;
+        font-size: 0.82rem;
+        margin: 16px 0 0;
+      }
+
+      .divider::before,
+      .divider::after {
+        content: "";
+        flex: 1;
+        height: 1px;
+        background: #cfe0de;
+      }
+
+      .msg {
+        margin-top: 12px;
+        padding: 10px 14px;
+        border-radius: 14px;
+        font-size: 0.9rem;
+        display: none;
+      }
+
+      .msg.show {
+        display: block;
+      }
+
+      .msg.fun {
+        background: var(--cream);
+        border: 2px dashed var(--gold);
+        color: var(--gold-d);
+      }
+
+      .msg.serious {
+        background: var(--err-bg);
+        border: 2px solid var(--err);
+        color: var(--err);
+        font-weight: 700;
+      }
+
+      .msg.ok {
+        background: var(--ok-bg);
+        border: 2px solid var(--ok);
+        color: var(--ok);
+      }
+
+      .msg.info {
+        background: var(--info-bg);
+        border: 2px solid var(--info);
+        color: var(--info);
+      }
+
+      .loadtxt {
+        min-height: 1.7em;
+        text-align: center;
+        color: var(--rose-dd);
+        font-size: 0.88rem;
+        margin-top: 8px;
+      }
+
+      .spinner {
+        width: 17px;
+        height: 17px;
+        border-radius: 50%;
+        border: 2.5px solid rgba(255, 255, 255, 0.4);
+        border-top-color: #fff;
+        animation: spin 0.8s linear infinite;
+      }
+
+      .btn.alt .spinner,
+      .btn.ghost .spinner {
+        border-color: rgba(91, 58, 140, 0.2);
+        border-top-color: var(--blue);
+      }
+
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      .otp-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .otp-input {
+        text-align: center;
+        letter-spacing: 0.45em;
+        font-size: 1.35rem;
+        font-weight: 800;
+        padding-inline-start: 0.45em;
+      }
+
+      .result {
+        text-align: center;
+        padding: 8px 0;
+      }
+
+      .result-badge {
+        width: 70px;
+        height: 70px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        margin: 4px auto 12px;
+        color: #fff;
+      }
+
+      .result-badge.ok {
+        background: linear-gradient(135deg, #2f9a72, var(--ok));
+        box-shadow: 0 0 0 7px rgba(20, 104, 59, 0.12);
+      }
+
+      .result-badge.lock {
+        background: linear-gradient(135deg, var(--blue), var(--blue-d));
+        box-shadow: 0 0 0 7px rgba(91, 58, 140, 0.12);
+      }
+
+      .result h2 {
+        margin: 0 0 6px;
+        color: var(--blue);
+        font-size: 1.2rem;
+      }
+
+      .result p {
+        margin: 0 0 14px;
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+
+      .chips {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 6px;
+        margin-bottom: 14px;
+      }
+
+      .chips span {
+        font-size: 0.78rem;
+        font-weight: 700;
+        color: var(--teal-dd);
+        background: var(--teal-l);
+        border-radius: 999px;
+        padding: 4px 12px;
+      }
+
+      footer {
+        text-align: center;
+        font-size: 0.82rem;
+        color: var(--muted);
+        margin-top: 16px;
+        border-top: 1px dashed #e7c9d3;
+        padding-top: 12px;
+      }
+
+      footer strong {
+        color: var(--blue);
+      }
+
+      .footer-en {
+        display: block;
+        font-size: 0.68rem;
+        color: var(--teal-d);
+        margin-top: 2px;
+      }
+
+      .panel-news {
+        display: flex;
+        flex-direction: column;
+        min-height: 430px;
+      }
+
+      .news-head {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-top: 10px;
+      }
+
+      .news-ico {
+        flex: none;
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        background: linear-gradient(135deg, #cf4a75, var(--rose-d));
+        box-shadow: 0 3px 0 var(--rose-dd);
+      }
+
+      .panel-news h2 {
+        margin: 0;
+        font-size: 1.16rem;
+        color: var(--blue);
+        line-height: 1.4;
+      }
+
+      .news-sub {
+        margin: 0;
+        font-size: 0.84rem;
+        color: var(--muted);
+      }
+
+      .search {
+        margin-top: 12px;
+      }
+
+      .search input {
+        border-radius: 14px;
+        padding: 10px 14px;
+      }
+
+      .news-body {
+        position: relative;
+        flex: 1;
+        min-height: 380px;
+        margin-top: 14px;
+      }
+
+      .news-scroll {
+        position: absolute;
+        inset: 0;
+        overflow-y: auto;
+        padding: 2px 4px;
+        scrollbar-width: thin;
+        scrollbar-color: #0e6b6f transparent;
+      }
+
+      .item {
+        display: block;
+        width: 100%;
+        text-align: start;
+        text-decoration: none;
+        color: inherit;
+        background: #fff;
+        border: 1.5px solid #e2cad2;
+        border-inline-start: 4px solid #0e6b6f;
+        border-radius: 14px;
+        padding: 12px 14px;
+        margin-bottom: 12px;
+        cursor: pointer;
+        box-shadow: 0 2px 6px rgba(71, 98, 95, 0.05);
+        transition:
+          transform 0.15s,
+          box-shadow 0.15s,
+          border-color 0.15s;
+        font: inherit;
+      }
+
+      .item:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 6px 16px rgba(14, 107, 111, 0.14);
+        border-color: #0e6b6f;
+      }
+
+      .item-top {
+        display: flex;
+        align-items: center;
+        margin-bottom: 4px;
+      }
+
+      .date {
+        font-size: 0.8rem;
+        font-weight: 600;
+        color: #0e6b6f;
+      }
+
+      .item h3 {
+        margin: 2px 0 4px;
+        font-size: 0.95rem;
+        font-weight: 700;
+        line-height: 1.5;
+        color: var(--ink);
+      }
+
+      .item p {
+        margin: 0;
+        font-size: 0.83rem;
+        line-height: 1.6;
+        color: var(--muted);
+      }
+
+      .empty {
+        text-align: center;
+        color: #6b5a63;
+        padding: 30px 0;
+      }
+
+      .status-meta {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        margin-top: 6px;
+        font-size: 0.74rem;
+        color: var(--muted);
+      }
+
+      .modal {
+        border: 0;
+        padding: 0;
+        background: transparent;
+        max-width: min(94vw, 500px);
+        width: 100%;
+        color: var(--ink);
+        max-height: 90vh;
+      }
+
+      .modal::backdrop {
+        background: rgba(43, 32, 48, 0.45);
+        backdrop-filter: blur(3px);
+      }
+
+      .modal-card {
+        background: var(--paper);
+        border: 2px solid var(--gold);
+        border-radius: 22px;
+        box-shadow:
+          0 0 0 4px var(--blush-2),
+          0 24px 60px rgba(43, 32, 48, 0.35);
+        padding: 22px;
+        position: relative;
+        overflow: auto;
+        max-height: 90vh;
+        scrollbar-width: thin;
+        scrollbar-color: #e6b8c8 var(--blush);
+      }
+
+      .modal-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 10px;
+        margin-bottom: 12px;
+      }
+
+      .modal-title {
+        margin: 0;
+        font-size: 1.1rem;
+        color: var(--blue);
+      }
+
+      .modal-close {
+        width: 36px;
+        height: 36px;
+        border: 1px solid #efc3d1;
+        background: #fff;
+        border-radius: 12px;
+        color: var(--rose-dd);
+        display: grid;
+        place-items: center;
+        flex: none;
+      }
+
+      .modal-body {
+        font-size: 0.9rem;
+        color: var(--muted);
+      }
+
+      .modal-body p {
+        margin: 0 0 10px;
+      }
+
+      .modal-body h3 {
+        font-size: 0.94rem;
+        color: var(--blue);
+        margin: 14px 0 6px;
+      }
+
+      .modal-body ul {
+        margin: 0 0 10px;
+        padding-inline-start: 20px;
+      }
+
+      .modal-actions {
+        display: flex;
+        gap: 8px;
+        margin-top: 14px;
+        flex-wrap: wrap;
+      }
+
+      .modal-actions .btn {
+        flex: 1;
+        min-width: 130px;
+        margin-top: 0;
+      }
+
+      .identity {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        background: var(--blush);
+        border: 1px solid #f1c4d2;
+        border-radius: 14px;
+        padding: 10px 12px;
+        margin: 10px 0;
+      }
+
+      .identity-avatar {
+        width: 42px;
+        height: 42px;
+        border-radius: 50%;
+        background: linear-gradient(135deg, var(--rose), var(--rose-d));
+        display: grid;
+        place-items: center;
+        color: #fff;
+        font-weight: 800;
+        flex: none;
+      }
+
+      .identity-name {
+        font-weight: 800;
+        color: var(--blue);
+      }
+
+      .identity-meta {
+        font-size: 0.78rem;
+        direction: ltr;
+      }
+
+      .service-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+        margin: 10px 0;
+      }
+
+      .service-tile {
+        border: 1px solid #efd3dc;
+        background: #fff;
+        border-radius: 14px;
+        padding: 12px;
+        text-align: start;
+        color: var(--blue);
+        font-weight: 800;
+        font-size: 0.88rem;
+      }
+
+      .service-tile small {
+        display: block;
+        font-weight: 600;
+        color: var(--muted);
+        font-size: 0.74rem;
+        margin-top: 4px;
+      }
+
+      .service-tile[aria-pressed="true"] {
+        border-color: var(--rose-d);
+        background: var(--blush);
+      }
+
+      .toast-region {
+        position: fixed;
+        bottom: 26px;
+        inset-inline-start: 26px;
+        z-index: 90;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        max-width: min(92vw, 360px);
+        pointer-events: none;
+      }
+
+      .toast {
+        pointer-events: auto;
+        display: flex;
+        gap: 8px;
+        align-items: flex-start;
+        background: var(--blue-d);
+        color: #fff;
+        border-radius: 14px;
+        padding: 10px 12px;
+        font-size: 0.84rem;
+        font-weight: 600;
+        border: 1px solid var(--gold);
+        box-shadow: 0 14px 30px rgba(43, 32, 48, 0.3);
+        animation: panelIn 0.25s both;
+      }
+
+      .toast button {
+        margin-inline-start: auto;
+        border: 0;
+        background: transparent;
+        color: #fff;
+        opacity: 0.8;
+      }
+
+      html.calm *,
+      html.calm *::before,
+      html.calm *::after {
+        animation: none !important;
+        transition: none !important;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          animation: none !important;
+          transition: none !important;
+        }
+      }
+
+      @media (max-width: 440px) {
+        body {
+          padding: 30px 14px;
+        }
+
+        .tile-frame {
+          inset: 5px;
+          border-width: 10px;
+        }
+
+        .card {
+          padding: 24px 15px 16px;
+        }
+
+        .mascot-box {
+          height: 206px;
+        }
+
+        .mascot {
+          width: 172px;
+          height: 200px;
+        }
+
+        .tea {
+          width: 44px;
+          height: 60px;
+        }
+
+        .flower {
+          width: 44px;
+          height: 62px;
+        }
+
+        .brand-name {
+          font-size: 1rem;
+        }
+
+        .service-grid {
+          grid-template-columns: 1fr;
+        }
+
+        .toast-region {
+          inset-inline: 18px;
+          bottom: 20px;
+          max-width: none;
+        }
+      }
+
+      /* -------------------------------------------------------------
+         Layout: Two-Column Side-by-Side (News on Right, Login on Left)
+         ------------------------------------------------------------- */
+      .wrap {
+        width: 100%;
+        max-width: 1060px;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: row;
+        align-items: flex-start;
+        justify-content: center;
+        gap: 24px;
+        position: relative;
+        z-index: 2;
+      }
+
+      .news-box {
+        flex: 1 1 440px;
+        max-width: 470px;
+        width: 100%;
+        background: var(--paper);
+        border: 1.5px solid var(--cream-2);
+        border-radius: var(--radius);
+        box-shadow: 0 16px 40px rgba(71, 98, 95, 0.12);
+        padding: 24px 22px;
+        display: flex;
+        flex-direction: column;
+        box-sizing: border-box;
+      }
+
+      .card {
+        flex: 1 1 480px;
+        max-width: 510px;
+        width: 100%;
+        background: var(--paper);
+        border: 1.5px solid var(--cream-2);
+        border-radius: var(--radius);
+        box-shadow: 0 16px 40px rgba(71, 98, 95, 0.12);
+        padding: 26px 24px;
+        box-sizing: border-box;
+      }
+
+      @media (max-width: 900px) {
+        .wrap {
+          flex-direction: column;
+          align-items: center;
+          max-width: 510px;
+        }
+        .card {
+          order: 1;
+        }
+        .news-box {
+          order: 2;
+        }
+      }
+
+      /* -------------------------------------------------------------
+         Green & Pink Border Palette for Input Fields
+         (Dark Background Green #0e6b6f / #0b4a4d & Rose Pink #b83e66)
+         ------------------------------------------------------------- */
+      .form-control,
+      .field input,
+      .phone-input-row input,
+      .search input {
+        width: 100%;
+        padding: 12px 14px;
+        border: 2px solid #0e6b6f; /* سبز پررنگ مشابه سبز بک‌گراند */
+        border-radius: 12px;
+        background: #fff;
+        font-size: 14px;
+        font-family: inherit;
+        color: var(--ink);
+        box-sizing: border-box;
+        transition: all 0.2s ease-in-out;
+      }
+
+      .form-control:hover,
+      .field input:hover,
+      .phone-input-row input:hover,
+      .search input:hover {
+        border-color: #0b4a4d; /* سبز یشمی تیره‌تر در حالت هاور */
+        background: #fff;
+        box-shadow: 0 0 0 2px rgba(184, 62, 102, 0.18); /* هاله ظریف صورتی */
+      }
+
+      .form-control:focus,
+      .field input:focus,
+      .phone-input-row input:focus,
+      .search input:focus {
+        outline: none;
+        border-color: #0b4a4d; /* سبز پررنگ و عمیق بک‌گراند */
+        background: #fff;
+        box-shadow:
+          0 0 0 3.5px rgba(14, 107, 111, 0.25),
+          0 0 0 1.5px #b83e66; /* تلفیق سبز پررنگ با حاشیه صورتی/رز */
+      }
+
+      select.form-control {
+        cursor: pointer;
+        background-color: #fff;
+        appearance: none;
+        -webkit-appearance: none;
+        -moz-appearance: none;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%230e6b6f' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+        background-repeat: no-repeat;
+        background-position: left 14px center;
+        padding-left: 38px;
+        font-weight: 500;
+      }
+
+      /* -------------------------------------------------------------
+         Tabs Container & Pill Buttons (Exact newTemp .tabs & .tab style)
+         ------------------------------------------------------------- */
+      .tabs,
+      .auth-tabs {
+        display: flex;
+        gap: 6px;
+        padding: 5px;
+        background: var(--blush);
+        border-radius: 999px;
+        margin: 16px 0 18px;
+        border: 1px solid rgba(184, 62, 102, 0.15);
+      }
+
+      .tab,
+      .auth-tab-btn {
+        flex: 1;
+        font-weight: 700;
+        font-size: 0.92rem;
+        border: 0;
+        background: transparent;
+        color: var(--rose-dd);
+        padding: 10px 14px;
+        border-radius: 999px;
+        display: inline-flex;
+        gap: 8px;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        font-family: inherit;
+        text-decoration: none;
+        transition:
+          background 0.2s,
+          color 0.2s,
+          box-shadow 0.2s;
+      }
+
+      .tab:not([aria-selected="true"]):hover,
+      .auth-tab-btn:not([aria-selected="true"]):hover {
+        background: var(--blush-2);
+      }
+
+      .tab[aria-selected="true"],
+      .tab.active,
+      .auth-tab-btn[aria-selected="true"],
+      .auth-tab-btn.active {
+        background: linear-gradient(135deg, #cf4a75, var(--rose-d)) !important;
+        color: #fff !important;
+        box-shadow: 0 3px 0 var(--rose-dd) !important;
+      }
+
+      .tab svg,
+      .auth-tab-btn svg {
+        flex: none;
+      }
+      .auth-panel {
+        display: block;
+        animation: panelIn 0.25s ease-out;
+      }
+      .auth-panel.hidden,
+      .hidden {
+        display: none !important;
+      }
+      @keyframes panelIn {
+        from {
+          opacity: 0;
+          transform: translateY(6px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+      .form-group {
+        margin-bottom: 15px;
+        text-align: right;
+      }
+      .form-group label {
+        display: block;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--ink);
+        margin-bottom: 6px;
+      }
+      .field {
+        position: relative;
+        display: flex;
+        align-items: center;
+      }
+      .field .has-toggle {
+        padding-left: 70px;
+      }
+      .field .toggle {
+        position: absolute;
+        left: 8px;
+        background: transparent;
+        border: none;
+        color: #0e6b6f;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        padding: 6px 8px;
+        border-radius: 6px;
+        font-family: inherit;
+      }
+      .field .toggle:hover {
+        background: #eef7f6;
+        color: #0b4a4d;
+      }
+      .phone-input-row {
+        display: flex;
+        gap: 8px;
+        align-items: stretch;
+      }
+      .phone-input-row input {
+        flex: 1;
+      }
+      .phone-input-row .btn-secondary {
+        white-space: nowrap;
+        padding: 0 16px;
+        font-size: 13px;
+        font-weight: 600;
+        border-radius: 12px;
+        background: #eef7f6;
+        border: 2px solid #0e6b6f;
+        color: #0e6b6f;
+        cursor: pointer;
+        transition: all 0.2s;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+      }
+      .phone-input-row .btn-secondary:hover:not(:disabled) {
+        background: #d8eeeb;
+        border-color: #0b4a4d;
+        color: #0b4a4d;
+      }
+      .phone-input-row .btn-secondary:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+      .form-hint {
+        display: block;
+        font-size: 12px;
+        color: var(--muted);
+        margin-top: 5px;
+      }
+      .otp-code-group .label-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 6px;
+      }
+      .otp-code-group .label-row label {
+        margin-bottom: 0;
+      }
+      .otp-timer {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--teal-d);
+      }
+      .otp-code-input {
+        letter-spacing: 6px;
+        text-align: center;
+        font-size: 18px;
+        font-weight: 700;
+      }
+      .btn-primary {
+        width: 100%;
+        padding: 13px;
+        font-size: 15px;
+        font-weight: 600;
+        border-radius: 12px;
+        border: none;
+        background: linear-gradient(135deg, var(--rose-d), var(--rose-dd));
+        color: #fff;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        box-shadow: 0 4px 14px rgba(184, 62, 102, 0.35);
+        transition:
+          transform 0.15s,
+          box-shadow 0.15s,
+          opacity 0.15s;
+        font-family: inherit;
+        box-sizing: border-box;
+      }
+      .btn-primary:hover:not(:disabled) {
+        transform: translateY(-1px);
+        box-shadow: 0 6px 18px rgba(184, 62, 102, 0.45);
+      }
+      .btn-primary:active:not(:disabled) {
+        transform: translateY(0);
+      }
+      .btn-primary:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+      }
+      .alert {
+        margin: 14px 0;
+        padding: 12px 16px;
+        border-radius: 12px;
+        font-size: 13.5px;
+        line-height: 1.6;
+        text-align: center;
+        animation: panelIn 0.25s ease-out;
+      }
+      .alert-error {
+        background: var(--err-bg);
+        color: var(--err);
+        border: 1px solid rgba(163, 35, 31, 0.25);
+      }
+      .alert-success {
+        background: var(--ok-bg);
+        color: var(--ok);
+        border: 1px solid rgba(20, 104, 59, 0.25);
+      }
+      .btn-spinner {
+        width: 16px;
+        height: 16px;
+        border: 2px solid rgba(255, 255, 255, 0.35);
+        border-top-color: #fff;
+        border-radius: 50%;
+        animation: spin 0.8s linear infinite;
+        display: inline-block;
+      }
+      .btn-secondary .btn-spinner {
+        border-color: rgba(14, 107, 111, 0.35);
+        border-top-color: #0e6b6f;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      .usw-section {
+        margin: 12px 0 16px;
+      }
+      .btn-usw {
+        width: 100%;
+        padding: 11px 16px;
+        font-size: 14px;
+        font-weight: 600;
+        border-radius: 12px;
+        border: 2px solid #0e6b6f;
+        background: #eef7f6;
+        color: #0b4a4d;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        text-decoration: none;
+        transition: all 0.2s;
+        box-sizing: border-box;
+      }
+      .btn-usw:hover {
+        background: #d8eeeb;
+        border-color: #0b4a4d;
+      }
+      .divider {
+        display: flex;
+        align-items: center;
+        margin: 16px 0;
+        color: var(--muted);
+        font-size: 12.5px;
+      }
+      .divider::before,
+      .divider::after {
+        content: "";
+        flex: 1;
+        border-bottom: 1px dashed var(--cream-2);
+      }
+      .divider span {
+        padding: 0 12px;
+      }
+      .check {
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        font-size: 13px;
+        color: var(--ink);
+        cursor: pointer;
+        margin: 12px 0 16px;
+        user-select: none;
+      }
+      .check input {
+        margin-top: 3px;
+        accent-color: var(--rose-d);
+        width: 16px;
+        height: 16px;
+      }
+      .check small {
+        color: var(--muted);
+        font-size: 11.5px;
+      }
+      .hint.warn {
+        font-size: 12px;
+        color: var(--warn);
+        background: var(--warn-bg);
+        padding: 6px 10px;
+        border-radius: 8px;
+        margin-top: 6px;
+        border: 1px solid rgba(138, 106, 28, 0.2);
+      }
+      .card footer {
+        margin-top: 20px;
+        padding-top: 14px;
+        border-top: 1px solid var(--cream-2);
+        font-size: 12px;
+        color: var(--muted);
+        text-align: center;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="tile-frame" aria-hidden="true"></div>
+
+    <div class="petals" aria-hidden="true">
+      <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+    </div>
+
+    <svg
+      class="skyline"
+      viewBox="0 0 1200 180"
+      preserveAspectRatio="xMidYMax slice"
+      aria-hidden="true"
+    >
+      <g opacity=".55">
+        <path d="M0 180V132h120l18-24 18 24h110V180z" fill="#e8a0aa" />
+        <path d="M930 180V120h90l16-22 16 22h148v60z" fill="#d9c9f2" />
+      </g>
+    </svg>
+
+    <main class="wrap">
+      {# باکس اخبار و اطلاعیه‌ها در سمت راست (در چیدمان راست‌چین) #}
+      <aside class="news-box" aria-label="اطلاعیه‌ها و اخبار سامانه">
+        <div class="news-head">
+          <div class="news-ico" aria-hidden="true">
+            <svg
+              viewBox="0 0 24 24"
+              width="22"
+              height="22"
+              fill="none"
+              stroke="#fff"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z" />
+              <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 6a9 9 0 0 1 0 12" />
+            </svg>
+          </div>
+          <div>
+            <h2 id="newsTitle">اطلاعیه‌ها و رویدادها</h2>
+            <p class="news-sub">تازه‌ترین اخبار آموزش و ورود یکپارچه</p>
+          </div>
         </div>
 
-        <div class="form-group">
-            <label for="password">رمز عبور</label>
-            <input type="password" id="password" name="password" class="form-control" required placeholder="••••••••" autocomplete="current-password">
+        <div class="search">
+          <input
+            id="newsSearch"
+            type="search"
+            placeholder="جستجو در اطلاعیه‌ها..."
+            aria-label="جستجو در اطلاعیه‌ها"
+          />
         </div>
 
-        <button type="submit" class="btn btn-primary">
-            <span class="btn-text">ورود به حساب کاربری</span>
-        </button>
-    </form>
-    {% else %}
-    {# ارسال فرم ناهمگام AJAX در حالت ورود مستقیم #}
-    <form id="login-form" class="auth-form" method="post">
-        <input type="hidden" id="wantsurl" name="wantsurl" value="{{ wantsurl }}">
+        <div class="news-body">
+          <div
+            class="news-scroll"
+            id="newsList"
+            tabindex="0"
+            role="region"
+            aria-label="فهرست اخبار"
+          >
+            <button class="item" type="button">
+              <div class="item-top">
+                <span class="date">امروز</span>
+              </div>
+              <h3>ورود یکپارچه به سامانه‌ها فعال است</h3>
+              <p>
+                با یک‌بار احراز هویت، به سامانه آموزش مجازی مودل و کلیه
+                سامانه‌های دانشکده هدی دسترسی دارید.
+              </p>
+            </button>
 
-        <div class="form-group">
-            <label for="username">نام کاربری، شماره دانشجویی یا کد ملی</label>
-            <input type="text" id="username" name="username" class="form-control" required placeholder="مثال: 0012345678" autocomplete="username" autofocus>
+            <button class="item" type="button">
+              <div class="item-top">
+                <span class="date">۲۴ آبان</span>
+              </div>
+              <h3>شروع دوره‌ها و کلاس‌های برخط در مودل</h3>
+              <p>
+                لیست کلاس‌های فعال و آزمون‌های آنلاین در پنل کاربری شما قرار
+                گرفته است.
+              </p>
+            </button>
+
+            <button class="item" type="button">
+              <div class="item-top">
+                <span class="date">۲۰ آبان</span>
+              </div>
+              <h3>ورود بدون نیاز به رمز با پیامک یکبار مصرف (OTP)</h3>
+              <p>
+                در صورت فراموشی رمز، با شماره همراه ثبت‌شده و دریافت کد پیامکی
+                می‌توانید وارد شوید.
+              </p>
+            </button>
+
+            <button class="item" type="button">
+              <div class="item-top">
+                <span class="date">۱۸ آبان</span>
+              </div>
+              <h3>راهنمای رفع مشکلات ورود</h3>
+              <p>
+                در صورت مشاهده هرگونه مغایرت شماره همراه یا مشخصات، با پشتیبانی
+                فناوری تماس حاصل فرمایید.
+              </p>
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      {# کارت اصلی ورود یکپارچه به کلیه سامانه‌ها #}
+      <div class="card">
+        {# هدر با نشان مدرسه و عنوان یکپارچه #}
+        <div class="brand">
+          <svg class="brand-logo" viewBox="0 0 64 64" aria-hidden="true">
+            <path
+              d="M32 3l7 6 9-2 2 9 8 5-4 9 4 9-8 5-2 9-9-2-7 6-7-6-9 2-2-9-8-5 4-9-4-9 8-5 2-9 9 2z"
+              fill="#b83e66"
+            ></path>
+            <path
+              d="M32 10l5 4 6-1 1 6 5 3-2 6 2 6-5 3-1 6-6-1-5 4-5-4-6 1-1-6-5-3 2-6-2-6 5-3 1-6 6 1z"
+              fill="#fffdf8"
+            ></path>
+          </svg>
+          <div>
+            <p class="brand-name" lang="fa">
+              {{ app_name or "مدرسه دانشکده هدی" }}
+            </p>
+            <p class="brand-sub">ورود یکپارچه به کلیه سامانه‌ها (SSO)</p>
+          </div>
         </div>
 
-        <div class="form-group">
-            <label for="password">رمز عبور</label>
-            <input type="password" id="password" name="password" class="form-control" required placeholder="••••••••" autocomplete="current-password">
+        {# فقط و فقط باکس کاراکتر انیمیشنی (بدون فرم اضافه) #}
+        <div class="mascot-box" aria-hidden="true">
+          <svg class="campus-bg" viewBox="0 0 360 236">
+            <g opacity=".95">
+              <rect
+                x="8"
+                y="120"
+                width="78"
+                height="92"
+                rx="8"
+                fill="#f6ecd6"
+                stroke="#e2cfa8"
+              ></rect>
+              <path
+                d="M22 204v-42c0-14 12-24 25-24s25 10 25 24v42z"
+                fill="#5b3a8c"
+                opacity=".8"
+              ></path>
+              <rect x="30" y="150" width="34" height="4" fill="#d4a93f"></rect>
+              <rect x="33" y="138" width="6" height="12" fill="#12a0a0"></rect>
+              <rect x="41" y="136" width="6" height="14" fill="#b83e66"></rect>
+              <rect x="49" y="139" width="6" height="11" fill="#d4a93f"></rect>
+              <path
+                d="M36 198l20-18M56 198l-20-18"
+                stroke="#d4a93f"
+                stroke-width="3"
+                stroke-linecap="round"
+              ></path>
+              <path
+                d="M32 176c8-3 14-2 18 2 4-4 10-5 18-2l-2 12c-7-2-12-1-16 2-4-3-9-4-16-2z"
+                fill="#fffdf8"
+                stroke="#d4a93f"
+                stroke-width="1.5"
+              ></path>
+            </g>
+            <g opacity=".95">
+              <rect
+                x="274"
+                y="126"
+                width="78"
+                height="86"
+                rx="8"
+                fill="#f6ecd6"
+                stroke="#e2cfa8"
+              ></rect>
+              <path
+                d="M286 206v-36c0-12 10-20 22-20s22 8 22 20v36zM330 206v-36c0-12 8-20 18-20v56z"
+                fill="#0e6b6f"
+                opacity=".75"
+              ></path>
+            </g>
+            <g>
+              <path
+                d="M318 208c-1-26 1-46 5-62"
+                stroke="#8a6a1c"
+                stroke-width="6"
+                fill="none"
+                stroke-linecap="round"
+              ></path>
+              <circle cx="306" cy="140" r="18" fill="#3f9a6f"></circle>
+              <circle cx="326" cy="132" r="20" fill="#3f9a6f"></circle>
+              <circle cx="338" cy="148" r="16" fill="#3f9a6f"></circle>
+              <circle cx="308" cy="150" r="6" fill="#c4373f"></circle>
+              <circle cx="330" cy="126" r="6" fill="#c4373f"></circle>
+              <circle cx="340" cy="152" r="5" fill="#c4373f"></circle>
+            </g>
+
+            <path
+              d="M0 214h360"
+              stroke="#d4a93f"
+              stroke-width="2"
+              opacity=".35"
+            ></path>
+          </svg>
+          <svg
+            class="mascot idle"
+            id="mascot"
+            viewBox="0 0 200 230"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <ellipse
+              cx="100"
+              cy="224"
+              rx="62"
+              ry="6"
+              fill="#0b4a4d"
+              opacity=".12"
+            />
+            <path
+              d="M100 14C62 14 50 50 52 84C36 110 30 160 24 214Q100 232 176 214C170 160 164 110 148 84C150 50 138 14 100 14Z"
+              fill="#5b3a8c"
+            />
+            <path
+              d="M100 118C98 150 96 185 92 222"
+              stroke="#43296d"
+              stroke-width="3"
+              fill="none"
+              opacity=".7"
+            />
+            <path
+              d="M58 150C56 175 54 195 50 214M142 150C144 175 146 195 150 214"
+              stroke="#43296d"
+              stroke-width="2"
+              fill="none"
+              opacity=".5"
+            />
+            <g fill="#f6b9ca" opacity=".85">
+              <circle cx="70" cy="140" r="3.2" />
+              <circle cx="66" cy="152" r="3.2" />
+              <circle cx="74" cy="152" r="3.2" />
+              <circle cx="70" cy="148" r="1.6" fill="#f3d77c" />
+              <circle cx="132" cy="176" r="3.2" />
+              <circle cx="128" cy="188" r="3.2" />
+              <circle cx="136" cy="188" r="3.2" />
+              <circle cx="132" cy="184" r="1.6" fill="#f3d77c" />
+              <circle cx="78" cy="196" r="2.6" />
+              <circle cx="74" cy="206" r="2.6" />
+              <circle cx="82" cy="206" r="2.6" />
+              <circle cx="78" cy="203" r="1.4" fill="#f3d77c" />
+            </g>
+            <ellipse cx="100" cy="62" rx="36" ry="42" fill="#f6b9ca" />
+            <g transform="translate(131 40)">
+              <g fill="#fff">
+                <circle cx="0" cy="-5" r="4" />
+                <circle cx="5" cy="-1.5" r="4" />
+                <circle cx="3" cy="4" r="4" />
+                <circle cx="-3" cy="4" r="4" />
+                <circle cx="-5" cy="-1.5" r="4" />
+              </g>
+              <circle r="3" fill="#d4a93f" />
+            </g>
+            <ellipse cx="100" cy="66" rx="29" ry="34" fill="#f1c7a1" />
+            <circle cx="78" cy="79" r="6" fill="#f08aa6" opacity=".55" />
+            <circle cx="122" cy="79" r="6" fill="#f08aa6" opacity=".55" />
+            <ellipse cx="88" cy="64" rx="7" ry="8" fill="#fff" />
+            <ellipse cx="112" cy="64" rx="7" ry="8" fill="#fff" />
+            <g class="pupil-g" id="pupils">
+              <circle cx="88" cy="65" r="4.3" fill="#2b1d16" />
+              <circle cx="112" cy="65" r="4.3" fill="#2b1d16" />
+              <circle cx="86.5" cy="63.3" r="1.2" fill="#fff" />
+              <circle cx="110.5" cy="63.3" r="1.2" fill="#fff" />
+            </g>
+            <ellipse class="lid" cx="88" cy="56" rx="7.4" ry="8.6" />
+            <ellipse class="lid" cx="112" cy="56" rx="7.4" ry="8.6" />
+            <g
+              stroke="#3a2418"
+              stroke-width="1.6"
+              stroke-linecap="round"
+              fill="none"
+            >
+              <path
+                d="M81 59l-3-2M82.5 56.5l-2.5-3M95 59l3-2M93.5 56.5l2.5-3"
+              />
+              <path
+                d="M105 59l-3-2M106.5 56.5l-2.5-3M119 59l3-2M117.5 56.5l2.5-3"
+              />
+            </g>
+            <path
+              class="brow brow-l"
+              d="M80 53Q88 49 96 53"
+              stroke="#5a3a28"
+              stroke-width="2.2"
+              fill="none"
+              stroke-linecap="round"
+            />
+            <path
+              class="brow brow-r"
+              d="M104 53Q112 49 120 53"
+              stroke="#5a3a28"
+              stroke-width="2.2"
+              fill="none"
+              stroke-linecap="round"
+            />
+            <path
+              d="M100 68q-2.5 6 2 7"
+              stroke="#c99a75"
+              stroke-width="1.8"
+              fill="none"
+              stroke-linecap="round"
+            />
+            <path
+              class="m m-smile"
+              d="M91 84Q100 92 109 84"
+              stroke="#a3453f"
+              stroke-width="2.4"
+              fill="none"
+              stroke-linecap="round"
+            />
+            <path class="m m-open" d="M90 82Q100 99 110 82Z" fill="#a3453f" />
+            <path
+              class="m m-wavy"
+              d="M92 87q4-4 8 0t8 0"
+              stroke="#a3453f"
+              stroke-width="2.4"
+              fill="none"
+              stroke-linecap="round"
+            />
+            <path
+              class="m m-flat"
+              d="M93 86H107"
+              stroke="#a3453f"
+              stroke-width="2.4"
+              stroke-linecap="round"
+            />
+            <g class="book">
+              <rect
+                x="72"
+                y="146"
+                width="56"
+                height="40"
+                rx="3"
+                fill="#fffdf5"
+                stroke="#d4a93f"
+                stroke-width="2"
+              />
+              <path d="M100 146V186" stroke="#d4a93f" stroke-width="2" />
+              <rect
+                class="page"
+                x="100"
+                y="148"
+                width="26"
+                height="36"
+                fill="#fff"
+                stroke="#e6d9a8"
+              />
+            </g>
+            <g class="arm-l">
+              <path
+                d="M62 98Q50 120 50 146L58 150Q64 124 74 106Z"
+                fill="#7a58b0"
+                stroke="#43296d"
+                stroke-width="1.5"
+              />
+              <circle cx="53" cy="152" r="8" fill="#f1c7a1" />
+            </g>
+            <g class="arm-r">
+              <path
+                d="M138 98Q150 120 150 146L142 150Q136 124 126 106Z"
+                fill="#7a58b0"
+                stroke="#43296d"
+                stroke-width="1.5"
+              />
+              <g class="key">
+                <circle
+                  cx="150"
+                  cy="138"
+                  r="7"
+                  fill="none"
+                  stroke="#d4a93f"
+                  stroke-width="3"
+                />
+                <path
+                  d="M150 145V164M150 154h6M150 161h5"
+                  stroke="#d4a93f"
+                  stroke-width="3"
+                  fill="none"
+                  stroke-linecap="round"
+                />
+              </g>
+              <circle cx="147" cy="152" r="8" fill="#f1c7a1" />
+            </g>
+            <g class="qmark">
+              <circle
+                cx="168"
+                cy="34"
+                r="16"
+                fill="#fff"
+                stroke="#d4a93f"
+                stroke-width="2"
+              />
+              <text
+                x="168"
+                y="42"
+                text-anchor="middle"
+                font-size="22"
+                fill="#5b3a8c"
+                font-family="Vazirmatn Variable,Tahoma,sans-serif"
+              >
+                ؟
+              </text>
+            </g>
+            <g fill="#d4a93f">
+              <path class="spark" d="M26 40l3 8 8 3-8 3-3 8-3-8-8-3 8-3z" />
+              <path
+                class="spark"
+                d="M172 60l3 8 8 3-8 3-3 8-3-8-8-3 8-3z"
+                style="animation-delay: 0.3s"
+              />
+              <path
+                class="spark"
+                d="M100 4l2.5 6 6 2.5-6 2.5-2.5 6-2.5-6-6-2.5 6-2.5z"
+                style="animation-delay: 0.6s"
+              />
+            </g>
+          </svg>
+          <svg class="flower" viewBox="0 0 56 76">
+            <g class="sway">
+              <path
+                d="M28 74V34M28 58q-12-4-14-16M28 50q10-2 14-14"
+                stroke="#3f9a6f"
+                stroke-width="3"
+                fill="none"
+                stroke-linecap="round"
+              />
+              <g transform="translate(28 26)">
+                <g fill="#f08aa6">
+                  <circle cx="0" cy="-10" r="8" />
+                  <circle cx="9.5" cy="-3" r="8" />
+                  <circle cx="6" cy="8" r="8" />
+                  <circle cx="-6" cy="8" r="8" />
+                  <circle cx="-9.5" cy="-3" r="8" />
+                </g>
+                <circle r="6" fill="#f3d77c" />
+              </g>
+              <g transform="translate(13 40)">
+                <g fill="#d9c9f2">
+                  <circle cy="-5" r="4.5" />
+                  <circle cx="5" r="4.5" />
+                  <circle cy="5" r="4.5" />
+                  <circle cx="-5" r="4.5" />
+                </g>
+                <circle r="2.5" fill="#d4a93f" />
+              </g>
+            </g>
+          </svg>
+          <svg class="tea" viewBox="0 0 54 74">
+            <g class="steam">
+              <path d="M20 24q-5-6 0-12" />
+              <path d="M28 24q-5-6 0-12" />
+              <path d="M36 24q-5-6 0-12" />
+            </g>
+            <path
+              d="M12 32H44Q44 62 38 64H18Q12 62 12 32Z"
+              fill="#c8512f"
+              fill-opacity=".85"
+              stroke="#d4a93f"
+              stroke-width="2.5"
+            />
+            <path
+              d="M13 32H43"
+              stroke="#fff"
+              stroke-opacity=".6"
+              stroke-width="3"
+            />
+            <ellipse
+              cx="28"
+              cy="68"
+              rx="22"
+              ry="4.5"
+              fill="#12a0a0"
+              stroke="#d4a93f"
+              stroke-width="2"
+            />
+          </svg>
         </div>
 
-        <button type="submit" id="login-btn" class="btn btn-primary">
-            <span class="btn-text">ورود به حساب کاربری</span>
-            <span class="btn-spinner hidden"></span>
-        </button>
-    </form>
-    {% endif %}
-</div>
+        <p
+          class="sub"
+          id="welcome"
+          style="
+            margin: 4px 0 14px;
+            text-align: center;
+            color: var(--teal-d);
+            font-weight: 500;
+          "
+        >
+          سلام همکلاسی! چای حاضره، خوش آمدید ☕
+        </p>
 
-{# تب ۲: پنل ورود با ارسال پیامک کد یکبار مصرف (SMS OTP) #}
-<div id="otp-panel" class="auth-panel hidden">
-    <form id="otp-login-form" class="auth-form" method="post">
-        {% if oauth_mode %}
-        <input type="hidden" name="client_id" value="{{ client_id }}">
-        <input type="hidden" name="redirect_uri" value="{{ redirect_uri }}">
-        <input type="hidden" name="state" value="{{ state }}">
-        <input type="hidden" name="scope" value="{{ scope }}">
+        {# کادر نمایش خطاهای سمت سرور یا پیام‌های وضعیت #} {% if error_message
+        %}
+        <div id="alert-box" class="alert alert-error" role="alert">
+          {{ error_message }}
+        </div>
         {% else %}
-        <input type="hidden" id="otp-wantsurl" name="wantsurl" value="{{ wantsurl }}">
-        {% endif %}
-
-        <div class="form-group">
-            <label for="otp-username">نام کاربری، شماره دانشجویی یا کد ملی</label>
-            <div class="phone-input-row">
-                <input type="text" id="otp-username" name="username" class="form-control" placeholder="مثال: admin یا 0012345678" required autocomplete="username">
-                <button type="button" id="btn-send-otp" class="btn btn-secondary">
-                    <span class="btn-text">ارسال کد</span>
-                    <span class="btn-spinner hidden"></span>
-                </button>
-            </div>
-            <span class="form-hint" id="otp-user-hint">کد تایید به شماره همراه ثبت‌شده در سامانه ارسال خواهد شد.</span>
+        <div id="alert-box" class="alert hidden" role="alert"></div>
+        {% endif %} {# بخش اتصال به پنجره ملی خدمات دولت هوشمند (USW) #} {% if
+        usw_enabled %}
+        <div class="usw-section">
+          <a href="/auth/usw/login{% if oauth_mode %}?oauth_mode=1&client_id={{ client_id }}&redirect_uri={{ redirect_uri }}&state={{ state }}{% elif wantsurl %}?wantsurl={{ wantsurl }}{% endif %}" class="btn-usw">
+            <svg
+              viewBox="0 0 24 24"
+              width="20"
+              height="20"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+            </svg>
+            <span>ورود از طریق پنجره واحد دولت من (USW)</span>
+          </a>
+        </div>
+        <div class="divider">
+          <span>یا ورود به حساب کاربری</span>
+        </div>
+        {% endif %} {# منوی دوگانه تب‌ها: ورود با رمز عبور / ورود با کد یکبار
+        مصرف پیامکی با استایل دقیق کپسولی newTemp #}
+        <div class="tabs auth-tabs" role="tablist" id="tabs">
+          <button
+            type="button"
+            class="tab auth-tab-btn active"
+            id="tab-password-btn"
+            data-target="password-panel"
+            role="tab"
+            aria-selected="true"
+            aria-controls="password-panel"
+            tabindex="0"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="18"
+              height="18"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="8" cy="15" r="4"></circle>
+              <path d="M11 12l9-9M16 7l3 3M14 9l2 2"></path>
+            </svg>
+            <span>ورود با رمز عبور</span>
+          </button>
+          <button
+            type="button"
+            class="tab auth-tab-btn"
+            id="tab-otp-btn"
+            data-target="otp-panel"
+            role="tab"
+            aria-selected="false"
+            aria-controls="otp-panel"
+            tabindex="-1"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="18"
+              height="18"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <rect x="5" y="2" width="14" height="20" rx="2" ry="2"></rect>
+              <line x1="12" y1="18" x2="12.01" y2="18"></line>
+            </svg>
+            <span>ورود با کد یکبار مصرف</span>
+          </button>
         </div>
 
-        <div class="form-group otp-code-group" id="otp-code-container">
-            <div class="label-row">
+        {# تب ۱: پنل ورود با رمز عبور #}
+        <div id="password-panel" class="auth-panel">
+          {% if oauth_mode %} {# ارسال مستقیم POST به /oauth/authorize در
+          سناریوی مودل #}
+          <form
+            id="oauth-login-form"
+            class="auth-form"
+            action="/oauth/authorize"
+            method="post"
+          >
+            <input type="hidden" name="client_id" value="{{ client_id }}" />
+            <input type="hidden" name="redirect_uri" value="{{ redirect_uri }}" />
+            <input type="hidden" name="state" value="{{ state }}" />
+            <input type="hidden" name="scope" value="{{ scope }}" />
+
+            <div class="form-group">
+              <label for="oauth_user_type">نوع ورود</label>
+              <select id="user_type" name="user_type" class="form-control">
+                <option value="student" {% if user_type == "student" or not user_type %}selected{% endif %}>دانشجو</option>
+                <option value="teacher" {% if user_type == "teacher" %}selected{% endif %}>استاد</option>
+                <option value="local" {% if user_type == "local" %}selected{% endif %}>لوکال</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="username">نام کاربری، شماره دانشجویی یا کد ملی</label>
+              <input
+                type="text"
+                id="username"
+                name="username"
+                class="form-control"
+                required
+                placeholder="مثال: admin یا 0012345678"
+                autocomplete="username"
+                autofocus
+              />
+            </div>
+
+            <div class="form-group">
+              <label for="password">رمز عبور</label>
+              <div class="field">
+                <input
+                  type="password"
+                  id="password"
+                  name="password"
+                  class="form-control has-toggle"
+                  required
+                  placeholder="••••••••"
+                  autocomplete="current-password"
+                />
+                <button
+                  type="button"
+                  class="toggle"
+                  id="eye"
+                  aria-controls="password"
+                  aria-pressed="false"
+                >
+                  نمایش
+                </button>
+              </div>
+              <p class="hint warn" id="capsHint" hidden>
+                Caps Lock روشن است؛ کیبورد دارد داد می‌زند!
+              </p>
+            </div>
+
+            <label class="check" for="remember">
+              <input type="checkbox" id="remember" />
+              <span>
+                <span>مرا به خاطر بسپار</span><br />
+                <small
+                  >فقط نام کاربری در مرورگر ذخیره می‌شود، نه رمز عبور.</small
+                >
+              </span>
+            </label>
+
+            <button type="submit" id="oauth-login-btn" class="btn-primary">
+              <span class="btn-text">ورود به سامانه‌ها</span>
+              <span class="btn-spinner hidden"></span>
+            </button>
+          </form>
+          {% else %} {# ارسال ناهمگام AJAX به /api/login در حالت ورود مستقیم #}
+          <form id="login-form" class="auth-form" method="post">
+            <input
+              type="hidden"
+              id="wantsurl"
+              name="wantsurl"
+              value="{{ wantsurl }}"
+            />
+
+            <div class="form-group">
+              <label for="user_type">نوع ورود</label>
+              <select id="user_type" name="user_type" class="form-control">
+                <option value="student" selected>دانشجو</option>
+                <option value="teacher">استاد</option>
+                <option value="local">لوکال</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="username">نام کاربری، شماره دانشجویی یا کد ملی</label>
+              <input
+                type="text"
+                id="username"
+                name="username"
+                class="form-control"
+                required
+                placeholder="مثال: admin یا 0012345678"
+                autocomplete="username"
+                autofocus
+              />
+            </div>
+
+            <div class="form-group">
+              <label for="password">رمز عبور</label>
+              <div class="field">
+                <input
+                  type="password"
+                  id="password"
+                  name="password"
+                  class="form-control has-toggle"
+                  required
+                  placeholder="••••••••"
+                  autocomplete="current-password"
+                />
+                <button
+                  type="button"
+                  class="toggle"
+                  id="eye"
+                  aria-controls="password"
+                  aria-pressed="false"
+                >
+                  نمایش
+                </button>
+              </div>
+              <p class="hint warn" id="capsHint" hidden>
+                Caps Lock روشن است؛ کیبورد دارد داد می‌زند!
+              </p>
+            </div>
+
+            <label class="check" for="remember">
+              <input type="checkbox" id="remember" />
+              <span>
+                <span>مرا به خاطر بسپار</span><br />
+                <small
+                  >فقط نام کاربری در مرورگر ذخیره می‌شود، نه رمز عبور.</small
+                >
+              </span>
+            </label>
+
+            <button type="submit" id="login-btn" class="btn-primary">
+              <span class="btn-text">ورود به سامانه‌ها</span>
+              <span class="btn-spinner hidden"></span>
+            </button>
+          </form>
+          {% endif %}
+        </div>
+
+        {# تب ۲: پنل ورود با کد یکبار مصرف (SMS OTP) #}
+        <div id="otp-panel" class="auth-panel hidden">
+          <form id="otp-login-form" class="auth-form" method="post">
+            {% if oauth_mode %}
+            <input type="hidden" name="client_id" value="{{ client_id }}" />
+            <input type="hidden" name="redirect_uri" value="{{ redirect_uri }}" />
+            <input type="hidden" name="state" value="{{ state }}" />
+            <input type="hidden" name="scope" value="{{ scope }}" />
+            {% else %}
+            <input
+              type="hidden"
+              id="otp-wantsurl"
+              name="wantsurl"
+              value="{{ wantsurl }}"
+            />
+            {% endif %}
+
+            <div class="form-group">
+              <label for="otp-username"
+                >نام کاربری، شماره دانشجویی یا کد ملی</label
+              >
+              <div class="phone-input-row">
+                <input
+                  type="text"
+                  id="otp-username"
+                  name="username"
+                  class="form-control"
+                  placeholder="مثال: admin یا 0012345678"
+                  required
+                  autocomplete="username"
+                />
+                <button type="button" id="btn-send-otp" class="btn-secondary">
+                  <span class="btn-text">ارسال کد</span>
+                  <span class="btn-spinner hidden"></span>
+                </button>
+              </div>
+              <span class="form-hint" id="otp-user-hint"
+                >کد تایید به شماره همراه ثبت‌شده در سامانه پیامک خواهد شد.</span
+              >
+            </div>
+
+            <div class="form-group otp-code-group" id="otp-code-container">
+              <div class="label-row">
                 <label for="otp-code">کد تایید دریافتی</label>
                 <span id="otp-timer" class="otp-timer hidden"></span>
+              </div>
+              <input
+                type="text"
+                id="otp-code"
+                name="otp_code"
+                class="form-control otp-code-input"
+                dir="ltr"
+                placeholder="••••••"
+                maxlength="6"
+                autocomplete="one-time-code"
+                disabled
+              />
             </div>
-            <input type="text" id="otp-code" name="otp_code" class="form-control otp-code-input" dir="ltr" placeholder="مثال: 12345" maxlength="6" autocomplete="one-time-code" disabled>
+
+            <button
+              type="submit"
+              id="otp-submit-btn"
+              class="btn-primary"
+              disabled
+            >
+              <span class="btn-text">ورود با کد یکبار مصرف</span>
+              <span class="btn-spinner hidden"></span>
+            </button>
+          </form>
         </div>
 
-        <button type="submit" id="otp-submit-btn" class="btn btn-primary" disabled>
-            <span class="btn-text">ورود با کد یکبار مصرف</span>
-            <span class="btn-spinner hidden"></span>
-        </button>
-    </form>
-</div>
-{% endblock %}
+        <footer>
+          <strong>{{ app_name or "مدرسه دانشکده هدی" }}</strong> — کلیه حقوق
+          محفوظ است.
+        </footer>
+      </div>
+    </main>
+
+    {# مودال نمایش کامل اطلاعیه‌ها #}
+    <dialog class="modal" id="newsDialog" aria-labelledby="newsDialogTitle">
+      <div class="modal-card">
+        <div class="modal-head">
+          <h2 class="modal-title" id="newsDialogTitle"></h2>
+          <button
+            type="button"
+            class="modal-close"
+            id="newsDialogClose"
+            aria-label="بستن"
+          >
+            ✕
+          </button>
+        </div>
+        <div class="modal-body">
+          <p
+            class="hint"
+            id="newsDialogMeta"
+            style="color: var(--teal-d); font-weight: 600; margin-bottom: 8px"
+          ></p>
+          <p
+            id="newsDialogText"
+            style="line-height: 1.8; color: var(--ink)"
+          ></p>
+          <div class="modal-actions" style="margin-top: 18px; text-align: left">
+            <button
+              class="btn-secondary"
+              id="newsDialogCloseBtn"
+              type="button"
+              style="padding: 8px 18px; border-radius: 10px"
+            >
+              بستن
+            </button>
+          </div>
+        </div>
+      </div>
+    </dialog>
+
+    <script>
+      document.addEventListener("DOMContentLoaded", () => {
+        const alertBox = document.getElementById("alert-box");
+        const mascot = document.getElementById("mascot");
+        const pupils = document.getElementById("pupils");
+
+        function mood(m) {
+          if (mascot) {
+            mascot.setAttribute("class", "mascot " + m);
+          }
+        }
+
+        function look(x, y) {
+          if (pupils) {
+            pupils.style.transform = `translate(${x}px, ${y}px)`;
+          }
+        }
+
+        let lastTyped = 0;
+        let mascotCenter = null;
+        let pointerRafId = null;
+        let lastMouseX = 0;
+        let lastMouseY = 0;
+
+        function updateMascotCenter() {
+          if (!mascot) return;
+          const r = mascot.getBoundingClientRect();
+          mascotCenter = {
+            x: r.left + r.width * 0.5,
+            y: r.top + r.height * (65 / 230),
+          };
+        }
+
+        if (mascot) {
+          updateMascotCenter();
+          window.addEventListener("resize", updateMascotCenter, { passive: true });
+          window.addEventListener("scroll", updateMascotCenter, { passive: true });
+        }
+
+        function renderEyeTracking() {
+          pointerRafId = null;
+          if (Date.now() - lastTyped < 1000 || !mascot || !mascotCenter) return;
+          const dx = lastMouseX - mascotCenter.x;
+          const dy = lastMouseY - mascotCenter.y;
+          const dist = Math.hypot(dx, dy) || 1;
+          const f = Math.min(1, dist / 160);
+          look((dx / dist) * 2.6 * f, (dy / dist) * 3.2 * f);
+        }
+
+        document.addEventListener(
+          "pointermove",
+          (e) => {
+            lastMouseX = e.clientX;
+            lastMouseY = e.clientY;
+            if (pointerRafId === null) {
+              pointerRafId = requestAnimationFrame(renderEyeTracking);
+            }
+          },
+          { passive: true },
+        );
+
+        document.addEventListener("mouseleave", () => {
+          if (pointerRafId !== null) {
+            cancelAnimationFrame(pointerRafId);
+            pointerRafId = null;
+          }
+          look(0, 0);
+        });
+
+        function showAlert(msg, type = "error") {
+          if (!alertBox) return;
+          alertBox.textContent = msg;
+          alertBox.className = `alert alert-${type}`;
+          alertBox.classList.remove("hidden");
+        }
+
+        function hideAlert() {
+          if (!alertBox) return;
+          alertBox.classList.add("hidden");
+        }
+
+        function setButtonLoading(btn, isLoading) {
+          if (!btn) return;
+          const textSpan = btn.querySelector(".btn-text");
+          const spinner = btn.querySelector(".btn-spinner");
+          btn.disabled = isLoading;
+          if (isLoading) {
+            if (spinner) spinner.classList.remove("hidden");
+            if (textSpan) textSpan.style.opacity = "0.7";
+          } else {
+            if (spinner) spinner.classList.add("hidden");
+            if (textSpan) textSpan.style.opacity = "1";
+          }
+        }
+
+        // =========================================================================
+        // مدیریت تب‌ها (با استایل کپسولی و ناوبری کامل)
+        // =========================================================================
+        const tabBtns = document.querySelectorAll("#tabs .tab, .auth-tab-btn");
+        const authPanels = document.querySelectorAll(".auth-panel");
+
+        tabBtns.forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const targetId = btn.getAttribute("data-target");
+            tabBtns.forEach((b) => {
+              b.classList.remove("active");
+              b.setAttribute("aria-selected", "false");
+              b.setAttribute("tabindex", "-1");
+            });
+            authPanels.forEach((p) => p.classList.add("hidden"));
+
+            btn.classList.add("active");
+            btn.setAttribute("aria-selected", "true");
+            btn.setAttribute("tabindex", "0");
+
+            const targetPanel = document.getElementById(targetId);
+            if (targetPanel) {
+              targetPanel.classList.remove("hidden");
+              const firstInput = targetPanel.querySelector(
+                "input:not([type='hidden']):not([disabled])",
+              );
+              if (firstInput) firstInput.focus();
+            }
+            mood("idle");
+            hideAlert();
+          });
+        });
+
+        const tabsContainer = document.getElementById("tabs");
+        if (tabsContainer) {
+          tabsContainer.addEventListener("keydown", (e) => {
+            if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+              e.preventDefault();
+              const passBtn = document.getElementById("tab-password-btn");
+              const otpBtn = document.getElementById("tab-otp-btn");
+              if (passBtn && otpBtn) {
+                const isPass = passBtn.getAttribute("aria-selected") === "true";
+                const nextBtn = isPass ? otpBtn : passBtn;
+                nextBtn.click();
+                nextBtn.focus();
+              }
+            }
+          });
+        }
+
+        // =========================================================================
+        // تعاملات رمز عبور و انیمیشن ماسکوت
+        // =========================================================================
+        const usernameInput = document.getElementById("username");
+        const passwordInput = document.getElementById("password");
+        const eyeBtn = document.getElementById("eye");
+        const capsHint = document.getElementById("capsHint");
+        const rememberCheckbox = document.getElementById("remember");
+
+        try {
+          const savedUser = localStorage.getItem("sso_remember_user");
+          if (savedUser && usernameInput) {
+            usernameInput.value = savedUser;
+            if (rememberCheckbox) rememberCheckbox.checked = true;
+          }
+        } catch (e) {}
+
+        if (usernameInput) {
+          usernameInput.addEventListener("focus", () => mood("typing"));
+          usernameInput.addEventListener("input", (e) => {
+            mood("typing");
+            lastTyped = Date.now();
+            const r = Math.min(e.target.value.length, 24) / 24;
+            look(r * 5 - 2.5, 2.5);
+          });
+          usernameInput.addEventListener("blur", () => {
+            if (!passwordInput || !passwordInput.matches(":focus"))
+              mood("idle");
+          });
+        }
+
+        if (passwordInput) {
+          passwordInput.addEventListener("focus", () => {
+            mood(passwordInput.type === "password" ? "hiding" : "typing");
+          });
+          passwordInput.addEventListener("blur", () => {
+            mood("idle");
+            if (capsHint) capsHint.hidden = true;
+          });
+          const checkCaps = (e) => {
+            if (capsHint && e && typeof e.getModifierState === "function") {
+              capsHint.hidden = !e.getModifierState("CapsLock");
+            }
+          };
+          passwordInput.addEventListener("keydown", checkCaps);
+          passwordInput.addEventListener("keyup", checkCaps);
+        }
+
+        if (eyeBtn && passwordInput) {
+          eyeBtn.addEventListener("click", () => {
+            const isPassword = passwordInput.type === "password";
+            passwordInput.type = isPassword ? "text" : "password";
+            eyeBtn.textContent = isPassword ? "پنهان" : "نمایش";
+            eyeBtn.setAttribute("aria-pressed", String(isPassword));
+            if (document.activeElement === passwordInput) {
+              mood(isPassword ? "typing" : "hiding");
+            }
+            passwordInput.focus();
+          });
+        }
+
+        // =========================================================================
+        // فرم ورود مستقیم با پسورد (AJAX)
+        // =========================================================================
+        const loginForm = document.getElementById("login-form");
+        const loginBtn = document.getElementById("login-btn");
+        const userTypeSelect = document.getElementById("user_type");
+
+        if (userTypeSelect && usernameInput) {
+          const updatePlaceholder = () => {
+            const val = userTypeSelect.value;
+            if (val === "teacher") {
+              usernameInput.placeholder = "مثال: کد استادی یا کد ملی";
+            } else if (val === "local") {
+              usernameInput.placeholder = "مثال: admin یا نام کاربری کارمند";
+            } else {
+              usernameInput.placeholder = "مثال: شماره دانشجویی یا کد ملی";
+            }
+          };
+          userTypeSelect.addEventListener("change", updatePlaceholder);
+          updatePlaceholder();
+        }
+
+        if (loginForm) {
+          loginForm.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            hideAlert();
+
+            const username = usernameInput ? usernameInput.value.trim() : "";
+            const password = passwordInput ? passwordInput.value : "";
+            const user_type = userTypeSelect ? userTypeSelect.value : "student";
+            const wantsurl = document.getElementById("wantsurl")
+              ? document.getElementById("wantsurl").value
+              : null;
+
+            if (!username || !password) {
+              showAlert("لطفاً نام کاربری و رمز عبور را وارد نمایید.", "error");
+              mood("wrong");
+              return;
+            }
+
+            if (rememberCheckbox && rememberCheckbox.checked) {
+              try {
+                localStorage.setItem("sso_remember_user", username);
+              } catch (err) {}
+            } else {
+              try {
+                localStorage.removeItem("sso_remember_user");
+              } catch (err) {}
+            }
+
+            setButtonLoading(loginBtn, true);
+            mood("loading");
+
+            try {
+              const res = await fetch("/api/login", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ username, password, user_type, wantsurl }),
+              });
+
+              const data = await res.json().catch(() => ({}));
+
+              if (res.ok && data.success) {
+                mood("success");
+                showAlert(
+                  "ورود با موفقیت انجام شد. در حال انتقال...",
+                  "success",
+                );
+                setTimeout(() => {
+                  window.location.href = data.redirect_url || "/";
+                }, 600);
+              } else {
+                mood("wrong");
+                showAlert(
+                  data.detail ||
+                    data.message ||
+                    "نام کاربری یا رمز عبور اشتباه است.",
+                  "error",
+                );
+                setButtonLoading(loginBtn, false);
+                if (passwordInput) {
+                  passwordInput.select();
+                  passwordInput.focus();
+                }
+              }
+            } catch (err) {
+              mood("wrong");
+              showAlert(
+                "خطا در برقراری ارتباط با سرور. لطفاً مجدداً تلاش کنید.",
+                "error",
+              );
+              setButtonLoading(loginBtn, false);
+            }
+          });
+        }
+
+        // =========================================================================
+        // فرم OAuth2 مودل (POST مستقیم)
+        // =========================================================================
+        const oauthForm = document.getElementById("oauth-login-form");
+        const oauthBtn = document.getElementById("oauth-login-btn");
+
+        if (oauthForm) {
+          oauthForm.addEventListener("submit", () => {
+            const username = usernameInput ? usernameInput.value.trim() : "";
+            if (rememberCheckbox && rememberCheckbox.checked) {
+              try {
+                localStorage.setItem("sso_remember_user", username);
+              } catch (err) {}
+            } else {
+              try {
+                localStorage.removeItem("sso_remember_user");
+              } catch (err) {}
+            }
+            setButtonLoading(oauthBtn, true);
+            mood("loading");
+          });
+        }
+
+        // =========================================================================
+        // بخش ورود پیامکی (OTP)
+        // =========================================================================
+        const otpLoginForm = document.getElementById("otp-login-form");
+        const otpUsernameInput = document.getElementById("otp-username");
+        const sendOtpBtn = document.getElementById("btn-send-otp");
+        const otpUserHint = document.getElementById("otp-user-hint");
+        const otpCodeInput = document.getElementById("otp-code");
+        const otpSubmitBtn = document.getElementById("otp-submit-btn");
+        const otpTimerSpan = document.getElementById("otp-timer");
+
+        let countdownInterval = null;
+
+        function startOtpTimer(seconds) {
+          if (countdownInterval) clearInterval(countdownInterval);
+          let remaining = seconds;
+
+          if (sendOtpBtn) sendOtpBtn.disabled = true;
+          if (otpTimerSpan) {
+            otpTimerSpan.classList.remove("hidden");
+            otpTimerSpan.textContent = `ارسال مجدد (${remaining}s)`;
+          }
+
+          countdownInterval = setInterval(() => {
+            remaining--;
+            if (remaining > 0) {
+              if (otpTimerSpan)
+                otpTimerSpan.textContent = `ارسال مجدد (${remaining}s)`;
+            } else {
+              clearInterval(countdownInterval);
+              countdownInterval = null;
+              if (sendOtpBtn) sendOtpBtn.disabled = false;
+              if (otpTimerSpan) {
+                otpTimerSpan.classList.add("hidden");
+                otpTimerSpan.textContent = "";
+              }
+            }
+          }, 1000);
+        }
+
+        if (otpUsernameInput) {
+          otpUsernameInput.addEventListener("focus", () => mood("typing"));
+          otpUsernameInput.addEventListener("blur", () => {
+            if (!otpCodeInput || !otpCodeInput.matches(":focus")) mood("idle");
+          });
+        }
+
+        if (otpCodeInput) {
+          otpCodeInput.addEventListener("focus", () => mood("typing"));
+          otpCodeInput.addEventListener("blur", () => mood("idle"));
+        }
+
+        if (sendOtpBtn) {
+          sendOtpBtn.addEventListener("click", async () => {
+            hideAlert();
+            const username = otpUsernameInput
+              ? otpUsernameInput.value.trim()
+              : "";
+
+            if (!username) {
+              showAlert(
+                "لطفاً نام کاربری یا شماره همراه خود را وارد نمایید.",
+                "error",
+              );
+              if (otpUsernameInput) otpUsernameInput.focus();
+              mood("wrong");
+              return;
+            }
+
+            setButtonLoading(sendOtpBtn, true);
+            mood("loading");
+
+            try {
+              const res = await fetch("/api/otp/send", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ username }),
+              });
+
+              const data = await res.json().catch(() => ({}));
+
+              if (res.ok && data.success) {
+                mood("idle");
+                let msg = data.message || "کد یکبار مصرف ارسال شد.";
+                if (data.debug_code) {
+                  msg += ` (کد آزمایشی: ${data.debug_code})`;
+                  if (otpCodeInput) otpCodeInput.value = data.debug_code;
+                }
+                showAlert(msg, "success");
+
+                if (otpUserHint && data.masked_phone) {
+                  otpUserHint.textContent = `کد تایید به شماره ${data.masked_phone} ارسال شد.`;
+                  otpUserHint.style.color = "#10b981";
+                }
+
+                if (otpCodeInput) {
+                  otpCodeInput.disabled = false;
+                  otpCodeInput.focus();
+                }
+                if (otpSubmitBtn) {
+                  otpSubmitBtn.disabled = false;
+                }
+
+                startOtpTimer(data.cooldown_seconds || 60);
+              } else {
+                mood("wrong");
+                showAlert(
+                  data.detail || data.message || "خطا در ارسال کد تایید.",
+                  "error",
+                );
+              }
+            } catch (err) {
+              mood("wrong");
+              showAlert(
+                "خطا در برقراری ارتباط با سرور. لطفاً مجدداً تلاش کنید.",
+                "error",
+              );
+            } finally {
+              setButtonLoading(sendOtpBtn, false);
+            }
+          });
+        }
+
+        if (otpLoginForm) {
+          otpLoginForm.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            hideAlert();
+
+            const username = otpUsernameInput
+              ? otpUsernameInput.value.trim()
+              : "";
+            const otpCode = otpCodeInput ? otpCodeInput.value.trim() : "";
+            const wantsurlInput =
+              document.getElementById("otp-wantsurl") ||
+              document.getElementById("wantsurl");
+
+            if (!username) {
+              showAlert("لطفاً نام کاربری خود را وارد کنید.", "error");
+              if (otpUsernameInput) otpUsernameInput.focus();
+              mood("wrong");
+              return;
+            }
+
+            if (!otpCode || otpCode.length < 4) {
+              showAlert("لطفاً کد تایید ارسال‌شده را وارد کنید.", "error");
+              if (otpCodeInput) otpCodeInput.focus();
+              mood("wrong");
+              return;
+            }
+
+            setButtonLoading(otpSubmitBtn, true);
+            mood("loading");
+
+            const clientIdInput = otpLoginForm.querySelector(
+              "input[name='client_id']",
+            );
+            const redirectUriInput = otpLoginForm.querySelector(
+              "input[name='redirect_uri']",
+            );
+            const stateInput = otpLoginForm.querySelector(
+              "input[name='state']",
+            );
+            const scopeInput = otpLoginForm.querySelector(
+              "input[name='scope']",
+            );
+
+            const payload = {
+              username: username,
+              otp_code: otpCode,
+              wantsurl: wantsurlInput ? wantsurlInput.value : null,
+              client_id: clientIdInput ? clientIdInput.value : null,
+              redirect_uri: redirectUriInput ? redirectUriInput.value : null,
+              state: stateInput ? stateInput.value : null,
+              scope: scopeInput ? scopeInput.value : null,
+            };
+
+            try {
+              const res = await fetch("/api/otp/verify", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload),
+              });
+
+              const data = await res.json().catch(() => ({}));
+
+              if (res.ok && data.success) {
+                mood("success");
+                showAlert(
+                  "ورود با کد تایید موفقیت‌آمیز بود. در حال انتقال...",
+                  "success",
+                );
+                setTimeout(() => {
+                  window.location.href = data.redirect_url || "/";
+                }, 600);
+              } else {
+                mood("wrong");
+                showAlert(
+                  data.detail ||
+                    data.message ||
+                    "کد تایید نامعتبر یا منقضی شده است.",
+                  "error",
+                );
+                setButtonLoading(otpSubmitBtn, false);
+                if (otpCodeInput) {
+                  otpCodeInput.select();
+                  otpCodeInput.focus();
+                }
+              }
+            } catch (err) {
+              mood("wrong");
+              showAlert(
+                "خطا در برقراری ارتباط با سرور. لطفاً مجدداً تلاش کنید.",
+                "error",
+              );
+              setButtonLoading(otpSubmitBtn, false);
+            }
+          });
+        }
+
+        // =========================================================================
+        // مدیریت جستجو و مشاهده متن کامل اخبار
+        // =========================================================================
+        const searchInput = document.getElementById("newsSearch");
+        const newsItems = document.querySelectorAll("#newsList .item");
+        const newsDialog = document.getElementById("newsDialog");
+        const newsDialogTitle = document.getElementById("newsDialogTitle");
+        const newsDialogMeta = document.getElementById("newsDialogMeta");
+        const newsDialogText = document.getElementById("newsDialogText");
+        const newsDialogClose = document.getElementById("newsDialogClose");
+        const newsDialogCloseBtn =
+          document.getElementById("newsDialogCloseBtn");
+
+        function filterNews() {
+          const query = searchInput
+            ? searchInput.value.trim().toLowerCase()
+            : "";
+
+          newsItems.forEach((item) => {
+            const text = item.textContent.toLowerCase();
+            if (!query || text.includes(query)) {
+              item.style.display = "";
+            } else {
+              item.style.display = "none";
+            }
+          });
+        }
+
+        if (searchInput) {
+          searchInput.addEventListener("input", filterNews);
+        }
+
+        newsItems.forEach((item) => {
+          item.addEventListener("click", () => {
+            if (!newsDialog) return;
+            const h3 = item.querySelector("h3");
+            const p = item.querySelector("p");
+            const date = item.querySelector(".date");
+
+            if (newsDialogTitle)
+              newsDialogTitle.textContent = h3 ? h3.textContent : "اطلاعیه";
+            if (newsDialogMeta)
+              newsDialogMeta.textContent = date ? date.textContent : "";
+            if (newsDialogText)
+              newsDialogText.textContent = p ? p.textContent : "";
+
+            newsDialog.showModal();
+          });
+        });
+
+        function closeNewsModal() {
+          if (newsDialog && newsDialog.open) newsDialog.close();
+        }
+
+        if (newsDialogClose)
+          newsDialogClose.addEventListener("click", closeNewsModal);
+        if (newsDialogCloseBtn)
+          newsDialogCloseBtn.addEventListener("click", closeNewsModal);
+        if (newsDialog) {
+          newsDialog.addEventListener("click", (e) => {
+            if (e.target === newsDialog) closeNewsModal();
+          });
+        }
+      });
+    </script>
+  </body>
+</html>

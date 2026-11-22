@@ -295,7 +295,7 @@ curl -I http://localhost:3000/
 3. **پشتیبان‌گیری منظم:**
    - پایگاه داده ماریا دی‌بی مودل:
      ```bash
-     docker exec moodle_mariadb mariadb-dump -ualirezabb -pSEDO3482389D4 siad > backup_siad_$(date +%F).sql
+     docker exec moodle_mariadb mariadb-dump -ualirezabb -pchangeme_mariadb_password siad > backup_siad_$(date +%F).sql
      ```
    - پایگاه داده گرین‌لایت:
      ```bash

@@ -83,8 +83,12 @@ class auth_plugin_sadaa extends auth_plugin_base {
         // دریافت آدرس سرور احراز هویت (متغیر محیطی یا تنظیمات مودل، با پیش‌فرض رسمی سرور)
         $authservice = getenv('AUTH_SERVICE_URL') ?: (get_config('auth_sadaa', 'auth_service_url') ?: 'https://auth.hu.jz.ac.ir');
 
-        // بررسی عدم تکرار حلقه برای ارتباطات پشت‌صحنه سرویس لاگین
-        if (!empty($authservice) && empty($_SERVER['HTTP_X_INTERNAL_BRIDGE']) && empty($_GET['internal_bridge'])) {
+        // بررسی عدم تکرار حلقه برای ارتباطات پشت‌صحنه یا درخواست لاگین اضطراری ادمین
+        // در صورت ارسال فرم ورود بومی (POST) یا پارامترهای noredirect/manual، ریدایرکت انجام نمی‌شود
+        $isinternal = !empty($_SERVER['HTTP_X_INTERNAL_BRIDGE']) || !empty($_GET['internal_bridge']);
+        $ismanual = !empty($_GET['noredirect']) || !empty($_GET['manual']) || !empty($_POST['username']) || !empty($_POST);
+
+        if (!empty($authservice) && !$isinternal && !$ismanual) {
             $separator = (strpos($authservice, '?') !== false) ? '&' : '?';
             $wantsurl = !empty($SESSION->wantsurl) ? ($separator . 'wantsurl=' . urlencode($SESSION->wantsurl)) : '';
             redirect(rtrim($authservice, '/') . $wantsurl);

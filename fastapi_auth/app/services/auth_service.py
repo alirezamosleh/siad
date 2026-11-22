@@ -164,43 +164,41 @@ async def sync_or_create_oracle_user_in_moodle(oracle_user: Dict[str, Any], plai
     return created_user
 
 
-async def authenticate_user(identifier: str, plain_password: str) -> Optional[Dict[str, Any]]:
+async def authenticate_user(
+    identifier: str,
+    plain_password: str,
+    user_type: str = "student",
+) -> Optional[Dict[str, Any]]:
     """
-    خط لوله احراز هویت آبشاری سه‌لایه (3-Tier Waterfall Authentication Pipeline):
-    
-    لایه ۱: دانشجویان در دیتابیس دانشگاهی اوراکل (جدول SHARIFI.STU_INFO_REMOTE)
-    لایه ۲: اساتید در دیتابیس دانشگاهی اوراکل (جدول SHARIFI.TEACHER_INFO_REMOTE)
-    لایه ۳: کارمندان، کارشناسان آموزش و مدیران در دیتابیس محلی مودل (جدول mdl_user)
-    
-    منطق کارکرد:
-      - ابتدا لاگین در پایگاه داده اوراکل استعلام می‌شود. اگر کاربر دانشجو یا استاد معتبری
-        باشد، هویت او تایید و در دیتابیس مودل سینک/ثبت‌نام می‌شود.
-      - اگر کاربر در اوراکل نبود (یا ارتباط با اوراکل موقتاً قطع بود)، لایه ۳ اجرا می‌شود:
-        کاربر در جدول mdl_user جستجو شده و هش رمز او با الگوریتم رمزنگاری مودل بررسی می‌شود.
-      - این فرآیند باعث می‌شود کارمندان و ادمین‌های سیستم بدون هیچ وابستگی به اوراکل لاگین کنند.
+    احراز هویت کاربر دقیقاً بر اساس نوع ورود انتخابی (دانشجو، استاد، لوکال):
+    به جای سوییچ و آبشار بین چند دیتابیس، بر اساس انتخاب کاربر فقط یک دیتابیس انتخاب می‌شود:
+      - دانشجو (student): استعلام منحصراً از جدول دانشجویان اوراکل (SHARIFI.STU_INFO_REMOTE)
+      - استاد (teacher): استعلام منحصراً از جدول اساتید اوراکل (SHARIFI.TEACHER_INFO_REMOTE)
+      - لوکال (local): استعلام منحصراً از جدول mdl_user دیتابیس محلی مودل (بدون اتصال به اوراکل)
     """
-    # -------------------------------------------------------------------------
-    # لایه‌های ۱ و ۲: استعلام در پایگاه داده دانشگاهی اوراکل (دانشجویان و اساتید)
-    # -------------------------------------------------------------------------
+    clean_type = (user_type or "student").strip().lower()
+
+    # ۱. حالت لوکال: منحصراً دیتابیس محلی مودل (کاربران داخلی، کارمندان و ادمین‌ها)
+    if clean_type in ("local", "لوکال", "admin", "staff"):
+        local_user = await find_user_by_identifier(identifier)
+        if local_user:
+            hashed_password = local_user.get("password") or ""
+            if verify_moodle_password(plain_password, hashed_password):
+                logger.info(f"احراز هویت موفق در دیتابیس محلی مودل (لوکال): کاربر '{identifier}' تایید شد.")
+                return local_user
+        logger.warning(f"احراز هویت لوکال برای کاربر '{identifier}' ناموفق بود.")
+        return None
+
+    # ۲. حالت دانشجو یا استاد: استعلام منحصراً از دیتابیس دانشگاهی اوراکل
     try:
         from app.services.oracle_service import authenticate_oracle_user
-        oracle_user = await authenticate_oracle_user(identifier, plain_password)
+        oracle_user = await authenticate_oracle_user(identifier, plain_password, user_type=clean_type)
         if oracle_user:
             return await sync_or_create_oracle_user_in_moodle(oracle_user, plain_password)
     except Exception as e:
-        logger.error(f"خطا در ارتباط با سرویس احراز هویت اوراکل: {e}")
+        logger.error(f"خطا در ارتباط با سرویس احراز هویت اوراکل ({clean_type}): {e}")
 
-    # -------------------------------------------------------------------------
-    # لایه ۳: استعلام در دیتابیس محلی مودل (کارمندان، کارشناسان آموزش و ادمین‌ها)
-    # -------------------------------------------------------------------------
-    local_user = await find_user_by_identifier(identifier)
-    if local_user:
-        hashed_password = local_user.get("password") or ""
-        if verify_moodle_password(plain_password, hashed_password):
-            logger.info(f"احراز هویت موفق در لایه ۳ (مودل محلی): کاربر کارمند/مدیر '{identifier}' تایید شد.")
-            return local_user
-
-    logger.warning(f"احراز هویت برای کاربر '{identifier}' در هر ۳ لایه با شکست مواجه شد.")
+    logger.warning(f"احراز هویت برای کاربر '{identifier}' با نقش '{clean_type}' با شکست مواجه شد.")
     return None
 
 

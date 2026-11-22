@@ -1,1 +1,0 @@
-moodle-entrypoint-cron.sh

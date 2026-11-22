@@ -29,11 +29,14 @@ sig_b64 = b64url(sig)
 ticket = f"{h_b64}.{p_b64}.{sig_b64}"
 print(f"Generated Ticket in Python: {ticket}")
 
+from pathlib import Path
+jwt_helper_path = Path(__file__).resolve().parent.parent.parent / "html" / "auth" / "sadaa" / "classes" / "jwt_helper.php"
+
 # Now verify it with PHP using auth/sadaa/classes/jwt_helper.php
 php_code = f"""
 define('MOODLE_INTERNAL', true);
 class moodle_exception extends Exception {{}}
-require_once('auth/sadaa/classes/jwt_helper.php');
+require_once('{jwt_helper_path}');
 
 try {{
     $payload = \\auth_sadaa\\jwt_helper::verify('{ticket}', '{SECRET}');

@@ -107,31 +107,65 @@ async def send_otp_sms(phone: str, code: str) -> Tuple[bool, str]:
     if settings.SMS_PROVIDER == "ghasedak" or settings.GHASEDAK_API_KEY:
         try:
             import httpx
-            url = "http://api.ghasedaksms.com/v2/sms/send/simple"
             headers = {
                 "apikey": settings.GHASEDAK_API_KEY,
                 "Content-Type": "application/x-www-form-urlencoded",
             }
-            payload = {
-                "message": sms_text,
-                "receptor": normalized_phone,
-                "sender": settings.GHASEDAK_SENDER or "",
-            }
-            async with httpx.AsyncClient(timeout=8.0) as client:
-                resp = await client.post(url, data=payload, headers=headers)
-                data = resp.json()
-                # وب‌سرویس قاصدک در پاسخ موفق فرمت {"result": "success", "messageids": ...} برمی‌گرداند
-                if resp.status_code == 200 and data.get("result") == "success":
-                    logger.info(f"پیامک قاصدک با موفقیت ارسال شد به {normalized_phone}, شناسه پیام: {data.get('messageids')}")
-                    return True, "پیامک با موفقیت ارسال شد."
-                else:
-                    logger.error(f"خطای وب‌سرویس قاصدک: {data}")
-                    return False, f"خطا در ارسال پیامک: {data.get('messageids', 'ناشناخته')}"
+
+            # در صورت تعریف الگوی اعتبارسنجی سریع (OTP Template)، از اندپوینت verification استفاده می‌شود (عبور از بلک‌لیست)
+            if getattr(settings, "GHASEDAK_OTP_TEMPLATE", None):
+                urls = [
+                    "https://api.ghasedak.me/v2/verification/send/simple",
+                    "https://api.ghasedaksms.com/v2/verification/send/simple"
+                ]
+                payload = {
+                    "receptor": normalized_phone,
+                    "type": "1",
+                    "template": settings.GHASEDAK_OTP_TEMPLATE,
+                    "param1": code,
+                }
+            else:
+                urls = [
+                    "https://api.ghasedak.me/v2/sms/send/simple",
+                    "https://api.ghasedaksms.com/v2/sms/send/simple"
+                ]
+                payload = {
+                    "message": sms_text,
+                    "receptor": normalized_phone,
+                    "sender": settings.GHASEDAK_SENDER or "",
+                }
+
+            last_error = ""
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                for url in urls:
+                    try:
+                        resp = await client.post(url, data=payload, headers=headers)
+                        data = resp.json()
+                        result = data.get("result")
+                        is_ok = (
+                            resp.status_code == 200 and (
+                                result == "success" or
+                                (isinstance(result, dict) and result.get("code") == 200) or
+                                "messageids" in data or
+                                "items" in data
+                            )
+                        )
+                        if is_ok:
+                            logger.info(f"پیامک قاصدک با موفقیت ارسال شد به {normalized_phone}")
+                            return True, "پیامک با موفقیت ارسال شد."
+                        else:
+                            last_error = str(data)
+                            logger.error(f"خطای وب‌سرویس قاصدک ({url}): {data}")
+                    except httpx.RequestError as req_err:
+                        last_error = str(req_err)
+                        logger.warning(f"خطای اتصال به سرور قاصدک {url}: {req_err}")
+                        continue
+
+            return False, f"خطا در ارسال پیامک قاصدک: {last_error}"
+
         except Exception as e:
             logger.error(f"خطای سیستمی در فراخوانی وب‌سرویس قاصدک: {e}")
-            if settings.SMS_DEBUG_MODE:
-                return True, "کد تایید ارسال شد (حالت خطا/دیباگ)."
-            return False, "خطا در برقراری ارتباط با وب‌سرویس پیامک."
+            return False, f"خطا در برقراری ارتباط با وب‌سرویس پیامک: {e}"
 
     # ۲. ارسال از طریق وب‌سرویس پیامک کاوه‌نگار (Kavenegar SMS)
     if settings.SMS_PROVIDER == "kavenegar" or settings.KAVENEGAR_API_KEY:

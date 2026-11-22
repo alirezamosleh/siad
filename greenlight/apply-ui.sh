@@ -25,7 +25,7 @@ fi
 
 echo "==> Recreating greenlight-v3 (new mounts need recreate, not just restart)..."
 # Avoid flaky V1 recreate plan: remove app container then up
-$DOCKER_CMD rm -f gl-direct-app >/dev/null 2>&1 || true
+$DOCKER_CMD rm -f gl-nginx-app gl-direct-app >/dev/null 2>&1 || true
 "${COMPOSE[@]}" up -d --no-deps greenlight-v3
 
 echo "==> Waiting for application..."

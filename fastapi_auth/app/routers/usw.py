@@ -1,28 +1,30 @@
 """
 ================================================================================
 روتر اتصال به پنجره واحد خدمات دولت من (USW - Unified State Window OAuth2)
-سامانه یادگیری الکترونیکی و احراز هویت هوشمند المصطفی
 ================================================================================
 
-توضیحات فرآیند:
+توضیحات معماری و امنیت:
 این ماژول اتصال به پنجره خدمات هوشمند دانشگاهی وزارت عتف و دولت من را پیاده‌سازی می‌کند:
-  ۱. ارسال کاربر به صفحه ورود دولت من (/auth/usw/login) با شناسه کلاینت و State امن.
-  ۲. دریافت کد تایید در اندپوینت بازگشتی (/auth/usw/callback).
-  ۳. تبادل غیرهمزمان (Async) کد با Access Token از سرورهای دولت من.
-  ۴. استعلام اطلاعات هویتی و کد ملی کاربر از وب‌سرویس UserInfo.
-  ۵. ثبت‌نام خودکار یا تطبیق کاربر در دیتابیس مودل بر اساس کد ملی.
-  ۶. صدور بلیت دیجیتال SSO و ورود مستقیم و فوری کاربر به مودل.
+  ۱. ایجاد پارامتر امنیتی ضد جعل درخواست (Anti-CSRF State) در ردیس با انقضای ۱۰ دقیقه‌ای.
+  ۲. هدایت کاربر به صفحه ورود دولت من (/auth/usw/login) با شناسه کلاینت و State امن.
+  ۳. دریافت کد تایید در اندپوینت بازگشتی (/auth/usw/callback) و ابطال آنی State در ردیس.
+  ۴. تبادل غیرهمزمان (Async) کد با Access Token از سرورهای دولت من.
+  ۵. استعلام اطلاعات هویتی و کد ملی کاربر از وب‌سرویس UserInfo.
+  ۶. تطبیق با کد ملی ثبت‌شده در مودل یا ایجاد خودکار حساب کاربر (JIT Provisioning).
+  ۷. اعتبارسنجی آدرس مقصد (Open Redirect Protection) و صدور بلیت ورود یکپارچه SSO.
 """
 
-import base64
 import json
 import logging
 import secrets
-from typing import Optional
+from typing import Optional, Dict, Any
+from urllib.parse import quote
 from fastapi import APIRouter, HTTPException, Query, status
 from fastapi.responses import RedirectResponse
 from app.config import get_settings
-from app.security import create_sso_ticket
+from app.redis_client import get_redis
+from app.routers.oauth import store_auth_code
+from app.security import create_sso_ticket, is_safe_redirect_url
 from app.services.auth_service import get_or_create_usw_user
 from app.services.usw_service import (
     get_usw_authorize_url,
@@ -35,33 +37,65 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/auth/usw", tags=["USW OAuth2"])
 
 
-def encode_state(wantsurl: Optional[str] = None) -> str:
+async def create_usw_state(
+    wantsurl: Optional[str] = None,
+    oauth_mode: bool = False,
+    client_id: Optional[str] = None,
+    redirect_uri: Optional[str] = None,
+    oauth_state: Optional[str] = None,
+) -> str:
     """
-    انکود کردن کد تصادفی Nonce و آدرس مقصد کاربر در پارامتر امنیتی State.
-    این رشته جهت جلوگیری از حملات CSRF به سرور دولت من ارسال می‌شود.
+    ایجاد شناسه تصادفی Nonce و ذخیره در ردیس با انقضای ۱۰ دقیقه‌ای.
+    این کلید جهت پیشگیری قطعی از حملات جعل درخواست میان‌سایتی (CSRF) استفاده می‌شود.
     """
-    state_data = {
-        "nonce": secrets.token_hex(8),
-        "wantsurl": wantsurl or "",
+    nonce = secrets.token_urlsafe(32)
+    state_payload = {
+        "wantsurl": wantsurl if is_safe_redirect_url(wantsurl) else "",
+        "oauth_mode": oauth_mode,
+        "client_id": client_id or "",
+        "redirect_uri": redirect_uri if is_safe_redirect_url(redirect_uri) else "",
+        "oauth_state": oauth_state or "",
     }
-    raw_json = json.dumps(state_data).encode("utf-8")
-    return base64.urlsafe_b64encode(raw_json).decode("utf-8").rstrip("=")
+    redis = get_redis()
+    await redis.setex(f"usw:state:{nonce}", 600, json.dumps(state_payload))
+    return nonce
 
 
-def decode_state(state: str) -> Optional[dict]:
-    """رمزگشایی پارامتر State جهت بازیابی آدرس مقصد اولیه کاربر (wantsurl)."""
-    try:
-        padding = "=" * (4 - (len(state) % 4))
-        raw_json = base64.urlsafe_b64decode(state + padding)
-        return json.loads(raw_json.decode("utf-8"))
-    except Exception:
+async def verify_and_consume_usw_state(state: Optional[str]) -> Optional[Dict[str, Any]]:
+    """
+    اعتبارسنجی صحت پارامتر State و ابطال یک‌باره آن از ردیس (Single-Use Anti-Replay).
+    در صورت نامعتبر بودن یا منقضی شدن، مقدار None بازگردانده می‌شود.
+    """
+    if not state:
         return None
+    redis = get_redis()
+    key = f"usw:state:{state}"
+    try:
+        raw = await redis.getdel(key)
+    except Exception:
+        raw = await redis.get(key)
+        if raw is not None:
+            await redis.delete(key)
+    if raw is None:
+        return None
+    try:
+        return json.loads(raw)
+    except Exception:
+        # سازگاری با مقادیر رشته‌ای قدیمی
+        return {"wantsurl": raw, "oauth_mode": False}
 
 
 @router.get("/login")
-async def usw_login(wantsurl: Optional[str] = Query(None)):
+async def usw_login(
+    wantsurl: Optional[str] = Query(None),
+    oauth_mode: bool = Query(False),
+    client_id: Optional[str] = Query(None),
+    redirect_uri: Optional[str] = Query(None),
+    state: Optional[str] = Query(None),
+):
     """
     هدایت کاربر به صفحه لاگین پنجره واحد خدمات دولت من (USW).
+    پشتیبانی کامل از هر دو حالت ورود مستقیم (Direct SSO) و استاندارد پروتکل OAuth2.
     """
     settings = get_settings()
     if not settings.USW_ENABLED:
@@ -70,8 +104,15 @@ async def usw_login(wantsurl: Optional[str] = Query(None)):
             detail="ورود از طریق دولت من (USW) در حال حاضر در سامانه فعال نیست."
         )
 
-    state = encode_state(wantsurl)
-    auth_url = get_usw_authorize_url(state)
+    # در صورت وجود پارامترهای OAuth2، آن‌ها را در State امن ذخیره می‌کنیم
+    usw_state = await create_usw_state(
+        wantsurl=wantsurl,
+        oauth_mode=oauth_mode,
+        client_id=client_id,
+        redirect_uri=redirect_uri,
+        oauth_state=state,
+    )
+    auth_url = get_usw_authorize_url(usw_state)
     return RedirectResponse(url=auth_url, status_code=status.HTTP_302_FOUND)
 
 
@@ -86,10 +127,11 @@ async def usw_callback(
     
     مراحل:
       ۱. بررسی عدم لغو توسط کاربر
-      ۲. تبادل کد با توکن دسترسی (Access Token)
-      ۳. واکشی پروفایل و کد ملی کاربر
-      ۴. تطبیق با کاربران مودل یا ثبت‌نام کاربر جدید
-      ۵. صدور بلیت SSO و انتقال مستقیم به پنل مودل
+      ۲. اعتبارسنجی و ابطال پارامتر امنیتی State از ردیس
+      ۳. تبادل کد با توکن دسترسی (Access Token)
+      ۴. واکشی پروفایل و کد ملی کاربر
+      ۵. تطبیق با کاربران مودل یا ثبت‌نام کاربر جدید
+      ۶. هدایت با Authorization Code (حالت OAuth2) یا صدور بلیت امن SSO (حالت مستقیم)
     """
     settings = get_settings()
 
@@ -97,35 +139,59 @@ async def usw_callback(
         logger.error(f"دریافت خطا از پنجره دولت من: {error}")
         return RedirectResponse(url="/?error=usw_denied")
 
-    if not code:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="پارامتر کد احراز هویت معتبر نیست.")
+    if not code or not state:
+        logger.warning("درخواست بازگشت از دولت من فاقد پارامتر کد یا پارامتر امنیتی وضعیت است.")
+        return RedirectResponse(url="/?error=usw_token_failed")
 
-    wantsurl = None
-    if state:
-        state_data = decode_state(state)
-        if state_data:
-            wantsurl = state_data.get("wantsurl")
+    # ۱. اعتبارسنجی امنیتی State در برابر حملات CSRF
+    state_data = await verify_and_consume_usw_state(state)
+    if state_data is None:
+        logger.error(f"پارامتر امنیتی state نامعتبر است یا منقضی شده: {state}")
+        return RedirectResponse(url="/?error=usw_token_failed")
 
-    # ۱. مبادله کد احراز هویت با Access Token از وب‌سرویس دولت من
+    # ۲. مبادله کد احراز هویت با Access Token از وب‌سرویس دولت من
     access_token = await exchange_code_for_token(code)
     if not access_token:
         logger.error("خطا در دریافت توکن دسترسی از سرور دولت من")
         return RedirectResponse(url="/?error=usw_token_failed")
 
-    # ۲. استعلام مشخصات فردی کاربر از سرور دولت من
+    # ۳. استعلام مشخصات فردی کاربر از سرور دولت من
     userinfo = await fetch_userinfo(access_token)
     if not userinfo:
         logger.error("خطا در واکشی مشخصات کاربری از سرور دولت من")
         return RedirectResponse(url="/?error=usw_userinfo_failed")
 
-    # ۳. تطبیق با حساب موجود در مودل یا ایجاد خودکار حساب کاربری
+    # ۴. تطبیق با حساب موجود در مودل یا ایجاد خودکار حساب کاربری
     user = await get_or_create_usw_user(userinfo)
     if not user:
         logger.error(f"هیچ حساب کاربری منطبقی برای مشخصات دولت من یافت نشد: {userinfo}")
         return RedirectResponse(url="/?error=usw_user_not_found")
 
-    # ۴. تولید بلیت امضاشده SSO و ریدایرکت مستقیم به اندپوینت ورود مودل
-    target_redirect = wantsurl or f"{settings.MOODLE_URL}/my/"
+    # ۵. بررسی مسیر بازگشت: در صورت جریان OAuth2، صدور auth_code و ریدایرکت به مودل
+    if state_data.get("oauth_mode") and state_data.get("redirect_uri"):
+        redirect_uri = state_data["redirect_uri"]
+        client_id = state_data.get("client_id") or settings.OAUTH_CLIENT_ID
+        auth_code = secrets.token_urlsafe(32)
+        code_data = {
+            "user_id": user["id"],
+            "username": user["username"],
+            "email": user.get("email") or f"{user['username']}@local",
+            "firstname": user.get("firstname") or "User",
+            "lastname": user.get("lastname") or user["username"],
+            "client_id": client_id,
+            "redirect_uri": redirect_uri,
+        }
+        await store_auth_code(auth_code, code_data, ttl=60)
+        sep = "&" if "?" in redirect_uri else "?"
+        callback_url = f"{redirect_uri}{sep}code={auth_code}"
+        if state_data.get("oauth_state"):
+            callback_url += f"&state={quote(state_data['oauth_state'], safe='')}"
+        logger.info(f"کاربر '{user['username']}' از دولت من با موفقیت وارد جریان OAuth2 شد: {callback_url}")
+        return RedirectResponse(url=callback_url, status_code=status.HTTP_302_FOUND)
+
+    # ۶. حالت ورود مستقیم: بررسی ایمنی آدرس مقصد و صدور بلیت ورود یکپارچه SSO
+    wantsurl = state_data.get("wantsurl")
+    target_redirect = wantsurl if is_safe_redirect_url(wantsurl) else f"{settings.MOODLE_URL}/my/"
     ticket = create_sso_ticket(user["id"], user["username"], wantsurl=target_redirect)
     sso_url = f"{settings.MOODLE_URL}/auth/sadaa/sso.php?ticket={ticket}"
     return RedirectResponse(url=sso_url, status_code=status.HTTP_302_FOUND)

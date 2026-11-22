@@ -89,6 +89,7 @@ services:
     depends_on:
       - mariadb
       - moodle
+      - redis
 
   # Greenlight data services are isolated from Moodle's MariaDB/Redis stack.
   greenlight-postgres:

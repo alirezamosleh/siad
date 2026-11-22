@@ -30,6 +30,7 @@
    (کارمندان و مدیران مودل) هدایت می‌گردد.
 """
 
+import asyncio
 import logging
 from typing import Optional, Dict, Any
 import oracledb
@@ -65,6 +66,7 @@ def get_oracle_connection():
                 user=settings.ORACLE_USER,
                 password=settings.ORACLE_PASSWORD,
                 dsn=dsn,
+                tcp_connect_timeout=2.0,
             )
         except Exception as e:
             logger.debug(f"تلاش اتصال به اوراکل روی پورت {port} با خطا مواجه شد: {e}")
@@ -112,25 +114,16 @@ def decrypt_text(value: str) -> Optional[str]:
         return None
 
 
-async def authenticate_oracle_user(identifier: str, plain_password: str) -> Optional[Dict[str, Any]]:
+def _sync_authenticate_oracle_user(
+    identifier: str,
+    plain_password: str,
+    user_type: str = "student",
+) -> Optional[Dict[str, Any]]:
     """
-    احراز هویت دو لایه دانشجویان و اساتید در پایگاه داده دانشگاهی اوراکل.
-    
-    مراحل اجرا:
-      ۱. لایه اول (دانشجویان): جستجو بر اساس CODE (شماره دانشجویی) یا USERNAME
-         در جدول STU_INFO_REMOTE. با توجه به ایندکس، تنها سطر مربوطه استخراج
-         و با تابع GENERAL_MYDECRYPT رمز بررسی می‌شود.
-      ۲. لایه دوم (اساتید): در صورت عدم یافتن در جدول دانشجویان، بررسی در جدول
-         TEACHER_INFO_REMOTE بر اساس TEACHCODE (کد استاد) یا USERNAME.
-      ۳. در صورت تطابق رمز عبور، یک دیکشنری ساخت‌یافته حاوی مشخصات کاربر
-         جهت ثبت‌نام خودکار (JIT Provisioning) و صدور نشست به لایه بعد ارسال می‌شود.
-    
-    ورودی:
-      - identifier: شماره دانشجویی، کد استاد یا نام کاربری واردشده در فرم لاگین
-      - plain_password: کلمه عبور واردشده به صورت متنی
-    
-    خروجی:
-      - دیکشنری حاوی مشخصات کاربر در صورت احراز هویت موفق، یا None در صورت نامعتبر بودن
+    پیاده‌سازی سنکرون احراز هویت اوراکل بر اساس نوع کاربری انتخابی:
+      - student (دانشجو): استعلام منحصراً از جدول دانشجویان (SHARIFI.STU_INFO_REMOTE)
+      - teacher (استاد): استعلام منحصراً از جدول اساتید (SHARIFI.TEACHER_INFO_REMOTE)
+    این تابع در یک Thread جداگانه توسط asyncio.to_thread اجرا می‌شود تا رویدادهای AsyncIO قفل نشوند.
     """
     settings = get_settings()
     if not settings.ORACLE_ENABLED:
@@ -141,6 +134,7 @@ async def authenticate_oracle_user(identifier: str, plain_password: str) -> Opti
         return None
 
     schema = settings.ORACLE_SCHEMA
+    clean_type = (user_type or "student").strip().lower()
 
     try:
         conn = get_oracle_connection()
@@ -150,65 +144,81 @@ async def authenticate_oracle_user(identifier: str, plain_password: str) -> Opti
         with conn:
             with conn.cursor() as cur:
                 # -------------------------------------------------------------
-                # لایه اول: جستجو و اعتبارسنجی در جدول دانشجویان (STU_INFO_REMOTE)
+                # در صورت انتخاب دانشجو: فقط جدول دانشجویان (STU_INFO_REMOTE)
                 # -------------------------------------------------------------
-                query_stu = f"""
-                    SELECT CODE, USERNAME, ACTIVE_IS, {schema}.GENERAL_MYDECRYPT(RAMZ) as DECRYPTED_RAMZ
-                    FROM {schema}.STU_INFO_REMOTE
-                    WHERE (LOWER(USERNAME) = LOWER(:u) OR CODE = :u)
-                      AND RAMZ IS NOT NULL
-                      AND ROWNUM = 1
-                """
-                cur.execute(query_stu, u=identifier)
-                row = cur.fetchone()
-                if row:
-                    code, username, active_is, decrypted_ramz = row
-                    # مقایسه ایمن رمز عبور پس از رمزگشایی ستون RAMZ
-                    if decrypted_ramz and str(decrypted_ramz).strip() == plain_password.strip():
-                        logger.info(f"احراز هویت اوراکل موفق: دانشجو '{identifier}' با شماره دانشجویی '{code}' تایید شد.")
-                        return {
-                            "user_type": "student",
-                            "username": str(username or code),
-                            "code": str(code),
-                            "idnumber": str(code),
-                            "firstname": "دانشجو",
-                            "lastname": str(username or code),
-                            "email": f"{username or code}@edu.local",
-                            "active": active_is,
-                        }
+                if clean_type in ("student", "stu", "دانشجو"):
+                    query_stu = f"""
+                        SELECT CODE, USERNAME, ACTIVE_IS, {schema}.GENERAL_MYDECRYPT(RAMZ) as DECRYPTED_RAMZ
+                        FROM {schema}.STU_INFO_REMOTE
+                        WHERE (LOWER(USERNAME) = LOWER(:u) OR CODE = :u)
+                          AND RAMZ IS NOT NULL
+                          AND ROWNUM = 1
+                    """
+                    cur.execute(query_stu, u=identifier)
+                    row = cur.fetchone()
+                    if row:
+                        code, username, active_is, decrypted_ramz = row
+                        # مقایسه ایمن رمز عبور پس از رمزگشایی ستون RAMZ
+                        if decrypted_ramz and str(decrypted_ramz).strip() == plain_password.strip():
+                            logger.info(f"احراز هویت اوراکل موفق: دانشجو '{identifier}' با شماره دانشجویی '{code}' تایید شد.")
+                            return {
+                                "user_type": "student",
+                                "username": str(username or code),
+                                "code": str(code),
+                                "idnumber": str(code),
+                                "firstname": "دانشجو",
+                                "lastname": str(username or code),
+                                "email": f"{username or code}@edu.local",
+                                "active": active_is,
+                            }
+                    return None
 
                 # -------------------------------------------------------------
-                # لایه دوم: جستجو و اعتبارسنجی در جدول اساتید (TEACHER_INFO_REMOTE)
+                # در صورت انتخاب استاد: فقط جدول اساتید (TEACHER_INFO_REMOTE)
                 # -------------------------------------------------------------
-                query_teach = f"""
-                    SELECT TEACHCODE, USERNAME, ACTIVE_IS, {schema}.GENERAL_MYDECRYPT(RAMZ) as DECRYPTED_RAMZ
-                    FROM {schema}.TEACHER_INFO_REMOTE
-                    WHERE (LOWER(USERNAME) = LOWER(:u) OR TEACHCODE = :u)
-                      AND RAMZ IS NOT NULL
-                      AND ROWNUM = 1
-                """
-                cur.execute(query_teach, u=identifier)
-                row = cur.fetchone()
-                if row:
-                    teachcode, username, active_is, decrypted_ramz = row
-                    # مقایسه ایمن رمز عبور استاد پس از رمزگشایی
-                    if decrypted_ramz and str(decrypted_ramz).strip() == plain_password.strip():
-                        logger.info(f"احراز هویت اوراکل موفق: استاد '{identifier}' با کد استادی '{teachcode}' تایید شد.")
-                        return {
-                            "user_type": "teacher",
-                            "username": str(username or teachcode),
-                            "code": str(teachcode),
-                            "idnumber": str(teachcode),
-                            "firstname": "استاد",
-                            "lastname": str(username or teachcode),
-                            "email": f"{username or teachcode}@edu.local",
-                            "active": active_is,
-                        }
+                elif clean_type in ("teacher", "teach", "استاد"):
+                    query_teach = f"""
+                        SELECT TEACHCODE, USERNAME, ACTIVE_IS, {schema}.GENERAL_MYDECRYPT(RAMZ) as DECRYPTED_RAMZ
+                        FROM {schema}.TEACHER_INFO_REMOTE
+                        WHERE (LOWER(USERNAME) = LOWER(:u) OR TEACHCODE = :u)
+                          AND RAMZ IS NOT NULL
+                          AND ROWNUM = 1
+                    """
+                    cur.execute(query_teach, u=identifier)
+                    row = cur.fetchone()
+                    if row:
+                        teachcode, username, active_is, decrypted_ramz = row
+                        # مقایسه ایمن رمز عبور استاد پس از رمزگشایی
+                        if decrypted_ramz and str(decrypted_ramz).strip() == plain_password.strip():
+                            logger.info(f"احراز هویت اوراکل موفق: استاد '{identifier}' با کد استادی '{teachcode}' تایید شد.")
+                            return {
+                                "user_type": "teacher",
+                                "username": str(username or teachcode),
+                                "code": str(teachcode),
+                                "idnumber": str(teachcode),
+                                "firstname": "استاد",
+                                "lastname": str(username or teachcode),
+                                "email": f"{username or teachcode}@edu.local",
+                                "active": active_is,
+                            }
+                    return None
 
-        logger.debug(f"کاربر '{identifier}' در جداول دانشجویان/اساتید اوراکل یافت نشد یا کلمه عبور نادرست بود.")
+        logger.debug(f"کاربر '{identifier}' با نقش '{clean_type}' در اوراکل یافت نشد یا کلمه عبور نادرست بود.")
         return None
 
     except Exception as e:
-        # ثبت هشدار بدون کرش کردن سامانه؛ به این ترتیب کارمندان و ادمین‌ها در لایه ۳ لاگین خواهند شد
-        logger.warning(f"عدم برقراری ارتباط با پایگاه داده اوراکل (خطا نادیده گرفته شد و لایه ۳ اجرا می‌شود): {e}")
+        logger.warning(f"عدم برقراری ارتباط با پایگاه داده اوراکل ({clean_type}): {e}")
         return None
+
+
+async def authenticate_oracle_user(
+    identifier: str,
+    plain_password: str,
+    user_type: str = "student",
+) -> Optional[Dict[str, Any]]:
+    """
+    احراز هویت دانشجویان یا اساتید در پایگاه داده دانشگاهی اوراکل بر اساس نوع انتخاب‌شده
+    به صورت کاملاً غیرمسدودکننده (Non-blocking).
+    """
+    return await asyncio.to_thread(_sync_authenticate_oracle_user, identifier, plain_password, user_type)
+

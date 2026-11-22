@@ -1,21 +1,38 @@
 """
 ================================================================================
 توابع امنیتی، رمزنگاری و امضای دیجیتال (Security, Hashing & JWT Signatures)
-سامانه یادگیری الکترونیکی و احراز هویت هوشمند المصطفی
 ================================================================================
 
-توضیحات:
-این ماژول کلیه عملیات حساس رمزنگاری را پوشش می‌دهد:
-  ۱. اعتبارسنجی کلمه عبور مودل (verify_moodle_password): سازگار با تمامی فرمت‌های استاندارد
-     مودل در نسخه‌های مختلف PHP، شامل Bcrypt ($2y$, $2b$, $2a$)، SHA-512 ($6$) و MD5 قدیمی.
-  ۲. هش کردن رمز عبور (hash_moodle_password): تولید هش Bcrypt سازگار ۱۰۰٪ با PHP با پیشوند $2y$.
-  ۳. بلیت ورود یکپارچه (create_sso_ticket): تولید توکن‌های امضاشده JWT با کلید متقارن SSO_SECRET
-     که پس از ورود در پورت ۸۰۱۶، به افزونه auth_sadaa ارسال می‌شوند تا سشن رسمی مودل روی پورت ۸۰۱۵ برقرار گردد.
-  ۴. توکن‌های بازیابی رمز عبور (Password Reset Tokens).
+آموزش مفاهیم پایه برای تازه‌کاران با FastAPI و امنیت وب:
+--------------------------------------------------------------------------------
+۱. تفاوت هش کردن (Hashing) و رمزنگاری (Encryption):
+   - رمزنگاری دوطرفه است (قابل برگشت): متنی رمز می‌شود و با یک کلید بازگشایی می‌شود.
+   - هش کردن یک‌طرفه است (غیرقابل برگشت): هرگز نمی‌توان از روی هش، رمز اصلی را به دست آورد.
+   در سیستم‌های مدرن، پسوردها هرگز به صورت متن باز (Plain text) ذخیره نمی‌شوند؛
+   بلکه هش آن‌ها (با الگوریتم Bcrypt و Salt تصادفی) در دیتابیس ذخیره می‌شود.
+
+۲. چرا در مودل و PHP پیشوند $2y$ وجود دارد ولی در پایتون $2b$ است؟
+   هر دو پیشوند نشان‌دهنده الگوریتم ایمن Bcrypt هستند. در سال ۲۰۱۱ یک باگ جزئی در پیاده‌سازی
+   زبان C کتابخانه PHP برای کاراکترهای ۸ بیتی کشف شد و توسعه‌دهندگان PHP برای تفکیک نسخه
+   اصلاح‌شده، پیشوند $2y$ را ساختند. در پایتون پیشوند استاندارد $2b$ است.
+   این ماژول به صورت خودکار پیشوندها را تبدیل می‌کند تا پایتون و PHP به راحتی هش‌های
+   یکدیگر را اعتبارسنجی کنند.
+
+۳. توکن JWT (JSON Web Token) چیست و بلیت SSO چگونه کار می‌کند؟
+   یک JWT از ۳ بخش تشکیل شده که با نقطه (.) از هم جدا می‌شوند:
+     [Header].[Payload].[Signature]
+     - بخش اول (Header): مشخص می‌کند از چه الگوریتمی (مثلاً HS256) استفاده شده است.
+     - بخش دوم (Payload): اطلاعات کاربر مثل نام کاربری (sub)، شناسه (uid) و زمان انقضا (exp).
+     - بخش سوم (Signature): امضای دیجیتالی که با کلید محرمانه SSO_SECRET روی دو بخش اول زده می‌شود.
+   هنگامی که کاربر در FastAPI لاگین می‌کند، یک توکن JWT با اعتبار ۲ دقیقه صادر می‌شود.
+   مرورگر این توکن را به اسکریپت auth/sadaa/sso.php در مودل می‌برد؛ مودل امضا را تایید
+   کرده و بلافاصله کاربر را بدون نیاز به ورود مجدد رمز، لاگین می‌کند (Single Sign-On).
+================================================================================
 """
 
 import time
 import uuid
+import urllib.parse
 from typing import Any, Dict, Optional
 import bcrypt
 import jwt
@@ -24,40 +41,29 @@ from app.config import get_settings
 
 def verify_moodle_password(plain_password: str, hashed_password: str) -> bool:
     """
-    اعتبارسنجی کلمه عبور خام کاربر با هش ذخیره‌شده در جدول mdl_user مودل.
+    اعتبارسنجی کلمه عبور خام کاربر با هش ذخیره‌شده در جدول mdl_user مودل به صورت ۱۰۰٪ امن.
     
-    این تابع به ترتیب مراحل زیر را بررسی می‌کند:
-      ۱. بررسی متنی مستقیم (در محیط‌های تستی)
-      ۲. بررسی با متد استاندارد سیستم‌عامل لینوکس crypt (الگوریتم‌های $6$ SHA-512 و $5$ SHA-256)
-      ۳. بررسی مستقیم با پایتون bcrypt (پشتیبانی از پیشوندهای $2y$ بومی مودل)
-      ۴. نرمال‌سازی پیشوند $2y$ به $2b$ و $2a$ جهت اطمینان از سازگاری در تمامی توزیع‌ها
-      ۵. بررسی رمزهای هش‌شده قدیمی با الگوریتم MD5 مودل نسخه ۱ و ۲
+    مراحل بررسی:
+      ۱. بررسی مستقیم با پایتون bcrypt (پشتیبانی از پیشوندهای $2b$ و $2a$)
+      ۲. نرمال‌سازی پیشوند بومی PHP و مودل ($2y$) به پیشوندهای استاندارد Bcrypt ($2b$)
+      ۳. بررسی هش‌های بسیار قدیمی با الگوریتم MD5 مودل نسخه ۱ و ۲
+    
+    نکته امنیتی:
+      تطبیق متن ساده (Plain text) و ماژول‌های منسوخ سیستم‌عامل (crypt) به طور کامل حذف شده‌اند.
     """
     if not hashed_password or not plain_password:
         return False
 
-    # ۱. بررسی تطابق مستقیم متنی (تستی)
-    if hashed_password == plain_password:
-        return True
-
     pw_bytes = plain_password.encode("utf-8")
 
-    # ۲. بررسی با توابع لینوکس crypt (SHA-512 $6$ یا SHA-256 $5$)
-    try:
-        import crypt
-        if crypt.crypt(plain_password, hashed_password) == hashed_password:
-            return True
-    except Exception:
-        pass
-
-    # ۳. بررسی مستقیم با bcrypt
+    # ۱. بررسی مستقیم با bcrypt
     try:
         if bcrypt.checkpw(pw_bytes, hashed_password.encode("utf-8")):
             return True
     except Exception:
         pass
 
-    # ۴. نرمال‌سازی پیشوند اختصاصی PHP ($2y$) به پیشوندهای استاندارد Bcrypt ($2b$ و $2a$)
+    # ۲. نرمال‌سازی پیشوند اختصاصی PHP ($2y$) به پیشوندهای استاندارد Bcrypt ($2b$ و $2a$)
     if hashed_password.startswith("$2y$"):
         try:
             norm_hash = ("$2b$" + hashed_password[4:]).encode("utf-8")
@@ -73,7 +79,7 @@ def verify_moodle_password(plain_password: str, hashed_password: str) -> bool:
         except Exception:
             pass
 
-    # ۵. بررسی هش‌های بسیار قدیمی با الگوریتم MD5
+    # ۳. پشتیبانی از اکانت‌های بسیار قدیمی با هش MD5
     import hashlib
     if hashlib.md5(pw_bytes).hexdigest() == hashed_password:
         return True
@@ -95,6 +101,38 @@ def hash_moodle_password(plain_password: str) -> str:
     return pw_hash
 
 
+def is_safe_redirect_url(url: Optional[str]) -> bool:
+    """
+    اعتبارسنجی ایمن بودن آدرس ریدایرکت جهت پیشگیری قطعی از حملات هدایت به سایت‌های متخاصم (Open Redirect).
+    تنها مسیرهای نسبی داخلی (مانند /my/ یا /course/view.php) یا دامنه‌های رسمی سرور مودل مجاز هستند.
+    """
+    if not url:
+        return False
+    clean = url.strip()
+    if clean.startswith("//") or clean.startswith("/\\"):
+        return False
+
+    parsed = urllib.parse.urlparse(clean)
+    # اگر آدرس هاست نداشته باشد و با / شروع شود، یک مسیر نسبی داخلی امن است
+    if not parsed.netloc:
+        return clean.startswith("/")
+
+    # در صورت داشتن نام هاست، باید متعلق به دامنه‌های رسمی سرور یا لوکال‌هاست باشد
+    settings = get_settings()
+    allowed_hosts = {"localhost", "127.0.0.1"}
+    if settings.MOODLE_URL:
+        moodle_host = urllib.parse.urlparse(settings.MOODLE_URL).netloc.split(":")[0]
+        if moodle_host:
+            allowed_hosts.add(moodle_host)
+    if settings.AUTH_SERVICE_URL:
+        auth_host = urllib.parse.urlparse(settings.AUTH_SERVICE_URL).netloc.split(":")[0]
+        if auth_host:
+            allowed_hosts.add(auth_host)
+
+    host = parsed.netloc.split(":")[0]
+    return host in allowed_hosts
+
+
 def create_sso_ticket(
     user_id: int,
     username: str,
@@ -109,10 +147,14 @@ def create_sso_ticket(
       - نام کاربری (sub)
       - تاریخ انقضای محدود (exp - معمولاً ۲ دقیقه)
       - شناسه یکتا (jti) جهت ممانعت از ارسال تکراری
-      - آدرس صفحه مقصد مورد نظر کاربر (wantsurl)
+      - آدرس صفحه مقصد مورد نظر کاربر (wantsurl - با اعتبارسنجی امنیتی)
     """
     settings = get_settings()
     now = int(time.time())
+
+    # اطمینان از امن بودن آدرس بازگشت کاربر
+    safe_wantsurl = wantsurl if is_safe_redirect_url(wantsurl) else ""
+
     payload = {
         "iss": settings.APP_NAME,
         "sub": username,
@@ -120,7 +162,7 @@ def create_sso_ticket(
         "iat": now,
         "exp": now + settings.SSO_TOKEN_TTL_SECONDS,
         "jti": str(uuid.uuid4()),
-        "wantsurl": wantsurl or "",
+        "wantsurl": safe_wantsurl,
     }
     if extra_data:
         payload["data"] = extra_data

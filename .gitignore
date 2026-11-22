@@ -3,10 +3,23 @@
 .env.*
 !.env.example
 
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
 # Local database, uploads, and service data
 /data/
 /greenlight/data/
 /html/moodledata/
+/html/.oksigenia/
+/html/.oksigenia-image-version
+.oksigenia/
+.oksigenia*
 
 # TLS certificates and private keys
 /ssl/*.pem
@@ -20,6 +33,12 @@
 
 # Moodle runtime configuration
 /html/config.php
+
+# Release archives and temporary SQL dumps in root
+/*.zip
+task_adhoc.sql
+task_scheduled.sql
+fastapi_auth/*.pdf
 
 # Logs and temporary files
 *.log
