@@ -79,7 +79,17 @@ def verify_moodle_password(plain_password: str, hashed_password: str) -> bool:
         except Exception:
             pass
 
-    # ۳. پشتیبانی از اکانت‌های بسیار قدیمی با هش MD5
+    # ۳. بررسی هش‌های رسمی هسته مودل ۴ و لینوکس با الگوریتم SHA-512 ($6$)، SHA-256 ($5$) و MD5 Crypt ($1$)
+    if hashed_password.startswith(("$6$", "$5$", "$1$")):
+        try:
+            import crypt
+            computed = crypt.crypt(plain_password, hashed_password)
+            if computed and computed == hashed_password:
+                return True
+        except Exception:
+            pass
+
+    # ۴. پشتیبانی از اکانت‌های بسیار قدیمی با هش MD5 خام
     import hashlib
     if hashlib.md5(pw_bytes).hexdigest() == hashed_password:
         return True

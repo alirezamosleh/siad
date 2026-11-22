@@ -36,7 +36,7 @@ class TestLoginTemplate(unittest.TestCase):
 
     def test_direct_mode_structure(self):
         html = self.template.render(
-            app_name="مدرسه دانشکده هدی",
+            app_name=" دانشکده هدی",
             wantsurl="http://localhost:8080/my/",
             usw_enabled=True,
             oauth_mode=False,
@@ -44,11 +44,12 @@ class TestLoginTemplate(unittest.TestCase):
         )
 
         # Style & Visual Theme
-        self.assertIn("<style>", html)
-        self.assertIn("c6812e142026361.625f3256d5794.webp", html)
+        self.assertIn("/static/style.css", html)
+        self.assertIn("/static/auth.js", html)
         self.assertIn("id=\"mascot\"", html)
+        self.assertIn("id=\"mascot-bubble\"", html)
+        self.assertIn("سلام دخترم", html)
         self.assertIn("class=\"petals\"", html)
-        self.assertIn("class=\"skyline\"", html)
 
         # Side-by-Side News Box on the Right
         self.assertIn("class=\"news-box\"", html)
@@ -67,9 +68,13 @@ class TestLoginTemplate(unittest.TestCase):
         self.assertNotIn("id=\"oauth-login-form\"", html)
         self.assertIn("name=\"user_type\"", html)
         self.assertIn("value=\"student\"", html)
+        self.assertIn("class=\"user-type-toggle\"", html)
+        self.assertIn("data-value=\"student\"", html)
+        self.assertIn("data-value=\"teacher\"", html)
+        self.assertIn("data-value=\"local\"", html)
         self.assertIn("دانشجو", html)
         self.assertIn("استاد", html)
-        self.assertIn("لوکال", html)
+        self.assertIn("کارمند", html)
         self.assertIn("id=\"username\"", html)
         self.assertIn("id=\"password\"", html)
         self.assertIn("id=\"eye\"", html)
@@ -90,7 +95,7 @@ class TestLoginTemplate(unittest.TestCase):
 
     def test_oauth_mode_structure(self):
         html = self.template.render(
-            app_name="مدرسه دانشکده هدی",
+            app_name=" دانشکده هدی",
             client_id="moodle_client",
             redirect_uri="http://localhost:8080/admin/oauth2callback.php",
             state="test_state_123",
