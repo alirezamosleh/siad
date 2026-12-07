@@ -24,13 +24,14 @@ def get_usw_authorize_url(state: str) -> str:
       state: مقدار رندوم جهت جلوگیری از حملات جعل درخواست میان‌سایتی (CSRF).
 
     خروجی:
-      نشانی کامل ریدایرکت با پارامترهای response_type, client_id, redirect_uri, state.
+      نشانی کامل ریدایرکت با پارامترهای response_type, client_id, redirect_uri, scope, state.
     """
     settings = get_settings()
     params = {
         "response_type": "code",
         "client_id": settings.USW_CLIENT_ID,
         "redirect_uri": settings.USW_REDIRECT_URI,
+        "scope": getattr(settings, "USW_SCOPE", "profile") or "profile",
         "state": state,
     }
     return f"{settings.USW_AUTHORIZE_URL}?{urllib.parse.urlencode(params)}"
@@ -53,6 +54,7 @@ async def exchange_code_for_token(code: str) -> Optional[str]:
         "client_id": settings.USW_CLIENT_ID,
         "client_secret": settings.USW_CLIENT_SECRET,
         "redirect_uri": settings.USW_REDIRECT_URI,
+        "scope": "openid profile",
     }
 
     try:

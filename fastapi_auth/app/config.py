@@ -79,7 +79,8 @@ class Settings(BaseSettings):
     USW_AUTHORIZE_URL: str = "https://usw.msrt.ir/oauth2/authorize"
     USW_TOKEN_URL: str = "https://usw.msrt.ir/oauth2/token"
     USW_USERINFO_URL: str = "https://usw.msrt.ir/api/v1/User/userinfo"
-    USW_REDIRECT_URI: str = "http://localhost:8016/auth/usw/callback"
+    USW_REDIRECT_URI: str = "https://auth.hu.jz.ac.ir/auth/usw/callback"
+    USW_SCOPE: str = "profile"                             # اسکوپ الزامی پنجره دولت من
     USW_AUTO_CREATE_USER: bool = True                      # ثبت‌نام خودکار با مشخصات دولت من
 
     # -------------------------------------------------------------------------
