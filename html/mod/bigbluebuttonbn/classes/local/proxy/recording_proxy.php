@@ -336,32 +336,81 @@ class recording_proxy extends proxy_base {
     public static function parse_recording(SimpleXMLElement $recording): array {
         // Add formats.
         $playbackarray = [];
-        foreach ($recording->playback->format as $format) {
-            $playbackarray[(string) $format->type] = [
-                'type' => (string) $format->type,
-                'url' => trim((string) $format->url), 'length' => (string) $format->length
-            ];
-            // Add preview per format when existing.
-            if ($format->preview) {
-                $playbackarray[(string) $format->type]['preview'] =
-                    self::parse_preview_images($format->preview);
+        if (isset($recording->playback) && isset($recording->playback->format)) {
+            foreach ($recording->playback->format as $format) {
+                $playbackarray[(string) $format->type] = [
+                    'type' => (string) $format->type,
+                    'url' => trim((string) $format->url), 'length' => (string) $format->length
+                ];
+                // Add preview per format when existing.
+                if ($format->preview) {
+                    $playbackarray[(string) $format->type]['preview'] =
+                        self::parse_preview_images($format->preview);
+                }
             }
         }
         // Add the metadata to the recordings array.
-        $metadataarray =
-            self::parse_recording_meta(get_object_vars($recording->metadata));
+        $metadataarray = isset($recording->metadata)
+            ? self::parse_recording_meta(get_object_vars($recording->metadata))
+            : [];
+
+        $rawpublished = strtolower(trim((string) $recording->published));
+        $published = in_array($rawpublished, ['true', '1', 'yes', 'published'], true) ? 'true' : 'false';
+        $state = trim((string) $recording->state);
+        if ($state === '' && $published === 'true') {
+            $state = 'published';
+        }
+        $starttime = trim((string) $recording->startTime);
+        $endtime = trim((string) $recording->endTime);
+
+        // JoinIN / custom BBB gateway compatibility:
+        // JoinIN does not return <playback><format> nodes in getRecordings XML.
+        // Instead, playback URL is in metadata (playrecurl / joinin_playrecurl)
+        // and duration is in seconds (recording_duration / duration).
+        if (empty($playbackarray)) {
+            $playrecurl = trim((string) ($metadataarray['meta_playrecurl'] ?? ''));
+            if ($playrecurl === '') {
+                $playrecurl = trim((string) ($metadataarray['meta_joinin_playrecurl'] ?? ''));
+            }
+            if ($playrecurl !== '') {
+                $durationseconds = 0;
+                if (isset($recording->recording_duration) && (int) $recording->recording_duration > 0) {
+                    $durationseconds = (int) $recording->recording_duration;
+                } else if (!empty($metadataarray['meta_joinin_recording_duration']) &&
+                    (int) $metadataarray['meta_joinin_recording_duration'] > 0) {
+                    $durationseconds = (int) $metadataarray['meta_joinin_recording_duration'];
+                } else if ($published === 'true') {
+                    if (isset($recording->duration) && (int) $recording->duration > 0) {
+                        $durationseconds = (int) $recording->duration;
+                    } else if (!empty($metadataarray['meta_joinin_realduration']) &&
+                        (int) $metadataarray['meta_joinin_realduration'] > 0) {
+                        $durationseconds = (int) $metadataarray['meta_joinin_realduration'];
+                    } else if (is_numeric($starttime) && is_numeric($endtime) && (float) $endtime > (float) $starttime) {
+                        $durationseconds = (int) round(((float) $endtime - (float) $starttime) / 1000);
+                    }
+                }
+                // Standard BBB <playback><format><length> is in minutes.
+                $lengthminutes = $durationseconds > 0 ? (int) max(1, round($durationseconds / 60)) : 0;
+                $playbackarray['presentation'] = [
+                    'type' => 'presentation',
+                    'url' => $playrecurl,
+                    'length' => (string) $lengthminutes,
+                ];
+            }
+        }
+
         $recordingarray = [
-            'recordID' => (string) $recording->recordID,
-            'meetingID' => (string) $recording->meetingID,
-            'meetingName' => (string) $recording->name,
-            'published' => (string) $recording->published,
-            'state' => (string) $recording->state,
-            'startTime' => (string) $recording->startTime,
-            'endTime' => (string) $recording->endTime,
+            'recordID' => trim((string) $recording->recordID),
+            'meetingID' => trim((string) $recording->meetingID),
+            'meetingName' => trim((string) $recording->name),
+            'published' => $published,
+            'state' => $state,
+            'startTime' => $starttime,
+            'endTime' => $endtime,
             'playbacks' => $playbackarray
         ];
         if (isset($recording->protected)) {
-            $recordingarray['protected'] = (string) $recording->protected;
+            $recordingarray['protected'] = trim((string) $recording->protected);
         }
         return $recordingarray + $metadataarray;
     }

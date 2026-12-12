@@ -649,6 +649,7 @@ $string['waitformoderator'] = 'Waiting for a moderator to join.';
 
 $string['recordingnotfound'] = 'The recording was not found.';
 $string['recordingurlnotfound'] = 'The recording URL is invalid.';
+$string['view_recording_loading'] = 'Loading recorded sessions...';
 
 $string['subplugintype_bbbext'] = 'BigBlueButton activity extension';
 $string['subplugintype_bbbext_plural'] = 'BigBlueButton activity extensions';

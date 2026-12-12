@@ -24,7 +24,7 @@ from fastapi.responses import RedirectResponse
 from app.config import get_settings
 from app.redis_client import get_redis
 from app.routers.oauth import store_auth_code
-from app.security import create_sso_ticket, is_safe_redirect_url
+from app.security import create_sso_ticket, is_safe_redirect_url, is_valid_oauth_redirect_uri
 from app.services.auth_service import get_or_create_usw_user
 from app.services.usw_service import (
     get_usw_authorize_url,
@@ -48,12 +48,18 @@ async def create_usw_state(
     ایجاد شناسه تصادفی Nonce و ذخیره در ردیس با انقضای ۱۰ دقیقه‌ای.
     این کلید جهت پیشگیری قطعی از حملات جعل درخواست میان‌سایتی (CSRF) استفاده می‌شود.
     """
+    settings = get_settings()
+    valid_oauth = (
+        bool(oauth_mode)
+        and client_id == settings.OAUTH_CLIENT_ID
+        and is_valid_oauth_redirect_uri(redirect_uri)
+    )
     nonce = secrets.token_urlsafe(32)
     state_payload = {
         "wantsurl": wantsurl if is_safe_redirect_url(wantsurl) else "",
-        "oauth_mode": oauth_mode,
-        "client_id": client_id or "",
-        "redirect_uri": redirect_uri if is_safe_redirect_url(redirect_uri) else "",
+        "oauth_mode": valid_oauth,
+        "client_id": client_id if valid_oauth else "",
+        "redirect_uri": redirect_uri if valid_oauth else "",
         "oauth_state": oauth_state or "",
     }
     redis = get_redis()
@@ -103,6 +109,13 @@ async def usw_login(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="ورود از طریق دولت من (USW) در حال حاضر در سامانه فعال نیست."
         )
+
+    if oauth_mode or client_id or redirect_uri:
+        if client_id != settings.OAUTH_CLIENT_ID or not is_valid_oauth_redirect_uri(redirect_uri):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="مشخصات کلاینت یا آدرس کال‌بک بازگشت OAuth2 نامعتبر است."
+            )
 
     # در صورت وجود پارامترهای OAuth2، آن‌ها را در State امن ذخیره می‌کنیم
     usw_state = await create_usw_state(
@@ -168,9 +181,13 @@ async def usw_callback(
         return RedirectResponse(url="/?error=usw_user_not_found")
 
     # ۵. بررسی مسیر بازگشت: در صورت جریان OAuth2، صدور auth_code و ریدایرکت به مودل
-    if state_data.get("oauth_mode") and state_data.get("redirect_uri"):
+    if (
+        state_data.get("oauth_mode")
+        and state_data.get("client_id") == settings.OAUTH_CLIENT_ID
+        and is_valid_oauth_redirect_uri(state_data.get("redirect_uri"))
+    ):
         redirect_uri = state_data["redirect_uri"]
-        client_id = state_data.get("client_id") or settings.OAUTH_CLIENT_ID
+        client_id = state_data["client_id"]
         auth_code = secrets.token_urlsafe(32)
         code_data = {
             "user_id": user["id"],
@@ -191,7 +208,7 @@ async def usw_callback(
 
     # ۶. حالت ورود مستقیم: بررسی ایمنی آدرس مقصد و صدور بلیت ورود یکپارچه SSO
     wantsurl = state_data.get("wantsurl")
-    target_redirect = wantsurl if is_safe_redirect_url(wantsurl) else f"{settings.MOODLE_URL}/my/"
+    target_redirect = wantsurl if is_safe_redirect_url(wantsurl) else "/my/"
     ticket = create_sso_ticket(user["id"], user["username"], wantsurl=target_redirect)
     sso_url = f"{settings.MOODLE_URL}/auth/sadaa/sso.php?ticket={ticket}"
     return RedirectResponse(url=sso_url, status_code=status.HTTP_302_FOUND)

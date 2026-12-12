@@ -48,6 +48,7 @@ from app.security import (
     create_password_reset_token,
     verify_password_reset_token,
     is_safe_redirect_url,
+    is_valid_oauth_redirect_uri,
 )
 from app.services.auth_service import (
     authenticate_user,
@@ -93,8 +94,13 @@ async def api_login(req: LoginRequest, response: Response):
     logger.info(f"مشخصات کاربر '{req.username}' با موفقیت در خط لوله احراز هویت تایید گردید.")
 
     # ۲. در صورت فراخوانی از جریان پروتکل OAuth 2.0 مودل
-    if req.redirect_uri and req.client_id:
-        if req.client_id != settings.OAUTH_CLIENT_ID or not is_safe_redirect_url(req.redirect_uri):
+    if req.redirect_uri or req.client_id:
+        if (
+            not req.client_id
+            or not req.redirect_uri
+            or req.client_id != settings.OAUTH_CLIENT_ID
+            or not is_valid_oauth_redirect_uri(req.redirect_uri)
+        ):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="مشخصات کلاینت یا آدرس کال‌بک بازگشت OAuth2 نامعتبر است."
@@ -125,7 +131,7 @@ async def api_login(req: LoginRequest, response: Response):
         )
 
     # ۳. ورود مستقیم: صدور بلیت امن SSO و بازگشت به مودل
-    target_redirect = req.wantsurl if is_safe_redirect_url(req.wantsurl) else f"{settings.MOODLE_URL}/my/"
+    target_redirect = req.wantsurl if is_safe_redirect_url(req.wantsurl) else "/my/"
     ticket = create_sso_ticket(user["id"], user["username"], wantsurl=target_redirect)
     sso_redirect = f"{settings.MOODLE_URL}/auth/sadaa/sso.php?ticket={ticket}"
 
@@ -226,8 +232,13 @@ async def api_otp_verify(req: VerifyOtpRequest, response: Response):
         )
 
     # ۳. در صورت فراخوانی از جریان OAuth2 استاندارد مودل
-    if req.redirect_uri and req.client_id:
-        if req.client_id != settings.OAUTH_CLIENT_ID or not is_safe_redirect_url(req.redirect_uri):
+    if req.redirect_uri or req.client_id:
+        if (
+            not req.client_id
+            or not req.redirect_uri
+            or req.client_id != settings.OAUTH_CLIENT_ID
+            or not is_valid_oauth_redirect_uri(req.redirect_uri)
+        ):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="مشخصات کلاینت یا آدرس کال‌بک بازگشت OAuth2 نامعتبر است."
@@ -258,7 +269,7 @@ async def api_otp_verify(req: VerifyOtpRequest, response: Response):
         )
 
     # ۴. صدور بلیت دیجیتال یکپارچه SSO جهت ورود مستقیم به مودل
-    target_redirect = req.wantsurl if is_safe_redirect_url(req.wantsurl) else f"{settings.MOODLE_URL}/my/"
+    target_redirect = req.wantsurl if is_safe_redirect_url(req.wantsurl) else "/my/"
     ticket = create_sso_ticket(user["id"], user["username"], wantsurl=target_redirect)
     sso_redirect = f"{settings.MOODLE_URL}/auth/sadaa/sso.php?ticket={ticket}"
 

@@ -111,36 +111,122 @@ def hash_moodle_password(plain_password: str) -> str:
     return pw_hash
 
 
+_LOCALHOST_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+def _has_control_chars(value: str) -> bool:
+    """بررسی وجود کاراکترهای کنترلی ASCII (مانند \\r, \\n, \\t, \\x00) جهت پیشگیری از دور زدن پارسر URL."""
+    return any(ord(ch) < 32 or ord(ch) == 127 for ch in value)
+
+
 def is_safe_redirect_url(url: Optional[str]) -> bool:
     """
-    اعتبارسنجی ایمن بودن آدرس ریدایرکت جهت پیشگیری قطعی از حملات هدایت به سایت‌های متخاصم (Open Redirect).
-    تنها مسیرهای نسبی داخلی (مانند /my/ یا /course/view.php) یا دامنه‌های رسمی سرور مودل مجاز هستند.
+    اعتبارسنجی ایمن بودن آدرس ریدایرکت (wantsurl) جهت پیشگیری قطعی از حملات Open Redirect و DOM XSS.
+    تنها مسیرهای نسبی داخلی (مانند /my/ یا /course/view.php) یا دامنه‌های رسمی سرور مجاز هستند.
     """
-    if not url:
+    if not url or not isinstance(url, str):
         return False
     clean = url.strip()
-    if clean.startswith("//") or clean.startswith("/\\"):
+    if not clean or _has_control_chars(clean):
+        return False
+
+    # جلوگیری از حملات Protocol-Relative (//evil.com) و ابهام بک‌اسلش در مرورگرها (/\evil.com یا \@evil.com)
+    authority_and_path = clean.split("?", 1)[0].split("#", 1)[0]
+    if clean.startswith("//") or "\\" in authority_and_path:
         return False
 
     parsed = urllib.parse.urlparse(clean)
-    # اگر آدرس هاست نداشته باشد و با / شروع شود، یک مسیر نسبی داخلی امن است
-    if not parsed.netloc:
-        return clean.startswith("/")
+    try:
+        _ = parsed.port
+    except ValueError:
+        return False
 
-    # در صورت داشتن نام هاست، باید متعلق به دامنه‌های رسمی سرور یا لوکال‌هاست باشد
+    # مسدودسازی کامل Userinfo (مانند https://trusted.com:443@evil.com)
+    if parsed.username is not None or parsed.password is not None or "@" in parsed.netloc:
+        return False
+
+    # ۱. مسیر نسبی داخلی امن: بدون scheme و بدون netloc و شروع با تک‌اسلش /
+    if not parsed.scheme and not parsed.netloc:
+        return clean.startswith("/") and not clean.startswith("//")
+
+    # ۲. آدرس کامل: بررسی دقیق scheme و hostname
     settings = get_settings()
-    allowed_hosts = {"localhost", "127.0.0.1"}
-    if settings.MOODLE_URL:
-        moodle_host = urllib.parse.urlparse(settings.MOODLE_URL).netloc.split(":")[0]
-        if moodle_host:
-            allowed_hosts.add(moodle_host)
-    if settings.AUTH_SERVICE_URL:
-        auth_host = urllib.parse.urlparse(settings.AUTH_SERVICE_URL).netloc.split(":")[0]
-        if auth_host:
-            allowed_hosts.add(auth_host)
+    allowed_schemes = ("http", "https") if settings.DEBUG else ("https",)
+    if parsed.scheme.lower() not in allowed_schemes:
+        return False
 
-    host = parsed.netloc.split(":")[0]
+    host = (parsed.hostname or "").lower()
+    if not host:
+        return False
+
+    allowed_hosts: set[str] = set()
+    if settings.DEBUG:
+        allowed_hosts.update(_LOCALHOST_HOSTS)
+
+    for service_url in (settings.MOODLE_URL, settings.AUTH_SERVICE_URL):
+        if service_url:
+            service_host = (urllib.parse.urlparse(service_url).hostname or "").lower()
+            if service_host and (settings.DEBUG or service_host not in _LOCALHOST_HOSTS):
+                allowed_hosts.add(service_host)
+
     return host in allowed_hosts
+
+
+def get_allowed_oauth_redirect_uris() -> set[str]:
+    """
+    استخراج لیست سفید آدرس‌های کال‌بک مجاز OAuth 2.0 جهت تطبیق دقیق (Exact Match).
+    در صورت عدم تنظیم OAUTH_REDIRECT_URIS، تنها آدرس استاندارد کال‌بک مودل مجاز خواهد بود.
+    """
+    settings = get_settings()
+    if settings.OAUTH_REDIRECT_URIS and settings.OAUTH_REDIRECT_URIS.strip():
+        return {
+            uri.strip()
+            for uri in settings.OAUTH_REDIRECT_URIS.split(",")
+            if uri.strip()
+        }
+    if settings.MOODLE_URL and settings.MOODLE_URL.strip():
+        return {f"{settings.MOODLE_URL.strip().rstrip('/')}/admin/oauth2callback.php"}
+    return set()
+
+
+def is_valid_oauth_redirect_uri(redirect_uri: Optional[str]) -> bool:
+    """
+    اعتبارسنجی سخت‌گیرانه redirect_uri در جریان OAuth 2.0 بر اساس تطبیق دقیق (Exact Match)
+    با لیست سفید کانفیگ‌شده، مطابق RFC 6749 و RFC 9700.
+    """
+    if not redirect_uri or not isinstance(redirect_uri, str):
+        return False
+    if redirect_uri != redirect_uri.strip() or _has_control_chars(redirect_uri):
+        return False
+
+    authority_and_path = redirect_uri.split("?", 1)[0].split("#", 1)[0]
+    if "\\" in authority_and_path:
+        return False
+
+    parsed = urllib.parse.urlparse(redirect_uri)
+    try:
+        _ = parsed.port
+    except ValueError:
+        return False
+
+    # طبق RFC 6749 Section 3.1.2 وجود fragment یا userinfo در redirect_uri ممنوع است
+    if parsed.fragment:
+        return False
+    if parsed.username is not None or parsed.password is not None or "@" in parsed.netloc:
+        return False
+
+    settings = get_settings()
+    allowed_schemes = ("http", "https") if settings.DEBUG else ("https",)
+    if parsed.scheme.lower() not in allowed_schemes:
+        return False
+
+    host = (parsed.hostname or "").lower()
+    if not host:
+        return False
+    if not settings.DEBUG and host in _LOCALHOST_HOSTS:
+        return False
+
+    return redirect_uri in get_allowed_oauth_redirect_uris()
 
 
 def create_sso_ticket(

@@ -174,14 +174,22 @@ class meeting {
             $this->instance->get_instance_id()
         );
         // New recording management: Insert a recordingID that corresponds to the meeting created.
-        if ($this->instance->is_recorded()) {
-            $recording = new recording(0, (object) [
-                'courseid' => $this->instance->get_course_id(),
+        // Guard against duplicate recording rows when JoinIN/BBB returns an existing internalMeetingID.
+        if ($this->instance->is_recorded() && !empty($response['internalMeetingID'])) {
+            $existing = recording::get_record([
                 'bigbluebuttonbnid' => $this->instance->get_instance_id(),
                 'recordingid' => $response['internalMeetingID'],
-                'groupid' => $this->instance->get_group_id()]
-            );
-            $recording->create();
+                'imported' => 0,
+            ]);
+            if (!$existing) {
+                $recording = new recording(0, (object) [
+                    'courseid' => $this->instance->get_course_id(),
+                    'bigbluebuttonbnid' => $this->instance->get_instance_id(),
+                    'recordingid' => $response['internalMeetingID'],
+                    'groupid' => $this->instance->get_group_id(),
+                ]);
+                $recording->create();
+            }
         }
         return $response;
     }

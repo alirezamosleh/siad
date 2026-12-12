@@ -57,6 +57,7 @@ class Settings(BaseSettings):
     # -------------------------------------------------------------------------
     OAUTH_CLIENT_ID: str = "moodle_sso_client"
     OAUTH_CLIENT_SECRET: str = "siad-hu-jz-ac-ir-super-secret-sso-key-2026-xyz"
+    OAUTH_REDIRECT_URIS: str = ""                          # لیست سفید آدرس‌های دقیق کال‌بک OAuth2 (جداشده با کاما)
 
     # -------------------------------------------------------------------------
     # ۴. تنظیمات پایگاه داده مودل (MySQL / MariaDB Connection)

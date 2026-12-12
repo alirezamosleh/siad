@@ -707,17 +707,29 @@ class recording extends persistent {
             $recordingsort
         );
 
-        // Grab the recording IDs.
-        $recordingids = array_values(array_map(function ($recording) {
+        // Grab the unique recording IDs.
+        $recordingids = array_values(array_unique(array_map(function ($recording) {
             return $recording->recordingid;
-        }, $recordings));
+        }, $recordings)));
 
-        // Fetch all metadata for these recordings.
+        // Fetch all metadata for these recordings (uses MUC cache).
         $metadatas = recording_proxy::fetch_recordings($recordingids);
-        $failedids = recording_proxy::fetch_missing_recordings($recordingids);
 
-        // Return the instances.
-        return array_filter(array_map(function ($recording) use ($metadatas, $withindays, $failedids) {
+        // Only verify missing recordings against the remote server when they are missing from metadata
+        // AND older than the dismissal threshold (30 days), avoiding an uncached HTTP call on every view.
+        $expiredmissingids = [];
+        foreach ($recordings as $rec) {
+            if (!array_key_exists($rec->recordingid, $metadatas) && $withindays > $rec->timecreated) {
+                $expiredmissingids[$rec->recordingid] = $rec->recordingid;
+            }
+        }
+        $failedids = $expiredmissingids
+            ? recording_proxy::fetch_missing_recordings(array_values($expiredmissingids))
+            : [];
+
+        // Return the instances (deduplicated per instance + recordingid + imported).
+        $seen = [];
+        return array_filter(array_map(function ($recording) use ($metadatas, $withindays, $failedids, &$seen) {
             // Filter out if no metadata was fetched.
             if (!array_key_exists($recording->recordingid, $metadatas)) {
                 // If the recording was successfully fetched, mark it as dismissed if it is older than 30 days.
@@ -734,6 +746,11 @@ class recording extends persistent {
                 $recording->set_status(self::RECORDING_STATUS_DELETED);
                 return false;
             }
+            $dedupkey = $recording->bigbluebuttonbnid . ':' . $recording->recordingid . ':' . (int) $recording->imported;
+            if (isset($seen[$dedupkey])) {
+                return false;
+            }
+            $seen[$dedupkey] = true;
             // Include it otherwise.
             return new self(0, $recording, $metadata);
         }, $recordings));

@@ -29,6 +29,12 @@ class moodle_writer {
     /** @var object Counters */
     public $stats;
 
+    /** @var string|null Cached default language for synced users */
+    protected $defaultlang = null;
+
+    /** @var string|null Cached default calendar type for synced users */
+    protected $defaultcalendartype = null;
+
     /**
      * Constructor.
      */
@@ -478,6 +484,19 @@ class moodle_writer {
                 $user->idnumber = $nationalid;
                 $changed = true;
             }
+            if (empty($user->lang)) {
+                $user->lang = $this->get_default_lang();
+                $changed = true;
+            }
+            if (empty($user->calendartype)) {
+                $user->calendartype = $this->get_default_calendartype();
+                $changed = true;
+            }
+            $defaulttimezone = $this->get_default_timezone();
+            if ((string)$user->timezone !== $defaulttimezone) {
+                $user->timezone = $defaulttimezone;
+                $changed = true;
+            }
             if ($changed) {
                 user_update_user($user, false, false);
                 $this->stats->updated++;
@@ -523,8 +542,9 @@ class moodle_writer {
             'emailstop' => 1,
             'phone2' => $mobile,
             'idnumber' => $nationalid !== '' ? $nationalid : $code,
-            'lang' => current_language(),
-            'calendartype' => $CFG->calendartype ?? 'gregorian',
+            'lang' => $this->get_default_lang(),
+            'calendartype' => $this->get_default_calendartype(),
+            'timezone' => $this->get_default_timezone(),
         ];
 
         $userid = user_create_user($newuser, true, false);
@@ -712,5 +732,48 @@ class moodle_writer {
             'data' => $nationalid,
             'dataformat' => 0,
         ]);
+    }
+
+    /**
+     * Resolve default language for synced users (Persian 'fa').
+     *
+     * @return string
+     */
+    protected function get_default_lang(): string {
+        if ($this->defaultlang !== null) {
+            return $this->defaultlang;
+        }
+
+        $langs = get_string_manager()->get_list_of_translations(false);
+        $this->defaultlang = isset($langs['fa']) ? 'fa' : current_language();
+
+        return $this->defaultlang;
+    }
+
+    /**
+     * Resolve default calendar type for synced users ('jalali').
+     *
+     * @return string
+     */
+    protected function get_default_calendartype(): string {
+        global $CFG;
+
+        if ($this->defaultcalendartype !== null) {
+            return $this->defaultcalendartype;
+        }
+
+        $calendars = \core_calendar\type_factory::get_list_of_calendar_types();
+        $this->defaultcalendartype = isset($calendars['jalali']) ? 'jalali' : ($CFG->calendartype ?? 'gregorian');
+
+        return $this->defaultcalendartype;
+    }
+
+    /**
+     * Resolve default timezone for synced users (Iran 'Asia/Tehran').
+     *
+     * @return string
+     */
+    protected function get_default_timezone(): string {
+        return 'Asia/Tehran';
     }
 }

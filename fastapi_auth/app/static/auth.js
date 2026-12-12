@@ -77,6 +77,23 @@ document.addEventListener("DOMContentLoaded", () => {
         alertBox.classList.add("hidden");
     }
 
+    function safeRedirect(rawUrl) {
+        const fallback = "/";
+        if (typeof rawUrl !== "string" || !rawUrl.trim()) {
+            window.location.href = fallback;
+            return;
+        }
+        try {
+            const parsed = new URL(rawUrl, window.location.origin);
+            if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+                window.location.href = parsed.href;
+                return;
+            }
+        } catch (err) {
+        }
+        window.location.href = fallback;
+    }
+
     function setButtonLoading(btn, isLoading) {
         if (!btn) return;
         const textSpan = btn.querySelector(".btn-text");
@@ -405,7 +422,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     mood("success");
                     showAlert("ورود با موفقیت انجام شد. در حال انتقال...", "success",);
                     setTimeout(() => {
-                        window.location.href = data.redirect_url || "/";
+                        safeRedirect(data.redirect_url);
                     }, 600);
                 } else {
                     mood("wrong");
@@ -610,7 +627,7 @@ document.addEventListener("DOMContentLoaded", () => {
                     mood("success");
                     showAlert("ورود با کد تایید موفقیت‌آمیز بود. در حال انتقال...", "success",);
                     setTimeout(() => {
-                        window.location.href = data.redirect_url || "/";
+                        safeRedirect(data.redirect_url);
                     }, 600);
                 } else {
                     mood("wrong");

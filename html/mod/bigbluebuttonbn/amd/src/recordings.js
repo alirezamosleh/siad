@@ -392,9 +392,21 @@ const setupDatatable = (tableId, searchFormId, response) => {
  */
 export const init = (tableId, searchFormId) => {
     const pendingPromise = new Pending('mod_bigbluebuttonbn/recordings:init');
+    const clearLoading = () => {
+        const tableNode = getTableNode(tableId);
+        if (tableNode) {
+            tableNode.querySelectorAll('.bbb-recordings-loading').forEach(el => el.remove());
+        }
+    };
 
     fetchRecordingData(tableId)
         .then(response => setupDatatable(tableId, searchFormId, response))
-        .then(() => pendingPromise.resolve())
-        .catch(displayException);
+        .then(() => {
+            clearLoading();
+            pendingPromise.resolve();
+        })
+        .catch(err => {
+            clearLoading();
+            displayException(err);
+        });
 };

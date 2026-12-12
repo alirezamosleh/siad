@@ -20,7 +20,7 @@ services:
     image: redis:alpine
     container_name: moodle_redis
     restart: unless-stopped
-    command: redis-server --requirepass kali --maxmemory 4096mb --maxmemory-policy allkeys-lru --appendonly yes
+    command: redis-server --requirepass ${REDIS_PASSWORD:-kali} --maxmemory 4096mb --maxmemory-policy allkeys-lru --appendonly no
     volumes:
       - redis_data:/data
 
@@ -47,6 +47,10 @@ services:
     volumes:
       - ./html:/var/www/html:rw
       - moodledata_data:/var/moodledata:rw
+      - ./docker/moodle-fpm/php.ini:/usr/local/etc/php/conf.d/moodle.ini:ro
+      - ./docker/moodle-fpm/opcache.ini:/usr/local/etc/php/conf.d/opcache.ini:ro
+      - ./docker/moodle-fpm/entrypoint.sh:/usr/local/bin/entrypoint.sh:ro
+      - ./docker/moodle-fpm/configure_redis_cache.php:/usr/local/bin/configure_redis_cache.php:ro
     depends_on:
       - mariadb
       - redis
@@ -57,11 +61,21 @@ services:
     container_name: moodle_cron
     restart: unless-stopped
     command: ["cron"]
+    extra_hosts:
+      - "joinin.ir:185.37.54.19"
+      - "join.jz.ac.ir:185.37.54.19"
+      - "api0.joinin.ir:185.37.54.19"
+      - "api.joinin.ir:185.37.54.19"
+      - "faryan.cloud:185.37.54.19"
     env_file:
       - .env
     volumes:
       - ./html:/var/www/html:rw
       - moodledata_data:/var/moodledata:rw
+      - ./docker/moodle-fpm/php.ini:/usr/local/etc/php/conf.d/moodle.ini:ro
+      - ./docker/moodle-fpm/opcache.ini:/usr/local/etc/php/conf.d/opcache.ini:ro
+      - ./docker/moodle-fpm/entrypoint.sh:/usr/local/bin/entrypoint.sh:ro
+      - ./docker/moodle-fpm/configure_redis_cache.php:/usr/local/bin/configure_redis_cache.php:ro
     depends_on:
       - moodle
       - redis

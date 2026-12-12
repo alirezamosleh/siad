@@ -36,7 +36,7 @@ import jwt
 
 from app.config import get_settings
 from app.redis_client import get_redis
-from app.security import is_safe_redirect_url
+from app.security import is_valid_oauth_redirect_uri
 from app.services.auth_service import authenticate_user
 
 logger = logging.getLogger(__name__)
@@ -140,12 +140,12 @@ async def oauth_authorize(
             detail="شناسه کلاینت درخواستی نامعتبر است (client_id mismatch)."
         )
 
-    # اعتبارسنجی امنیتی آدرس کال‌بک بازگشت جهت جلوگیری از حمله Open Redirect
-    if not is_safe_redirect_url(redirect_uri):
-        logger.warning(f"درخواست غیرمجاز OAuth2: redirect_uri='{redirect_uri}' نامعتبر یا غیرمجاز است.")
+    # اعتبارسنجی امنیتی آدرس کال‌بک بازگشت با تطبیق دقیق (Exact Match) لیست سفید
+    if not is_valid_oauth_redirect_uri(redirect_uri):
+        logger.warning(f"درخواست غیرمجاز OAuth2: redirect_uri='{redirect_uri}' در لیست سفید مجاز قرار ندارد.")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="آدرس کال‌بک بازگشت (redirect_uri) نامعتبر یا خارج از دامنه مجاز سرور است."
+            detail="آدرس کال‌بک بازگشت (redirect_uri) نامعتبر یا خارج از لیست سفید مجاز سرور است."
         )
 
     error_message = None
@@ -193,7 +193,7 @@ async def oauth_authorize_post(
             detail="شناسه کلاینت درخواستی نامعتبر است."
         )
 
-    if not is_safe_redirect_url(redirect_uri):
+    if not is_valid_oauth_redirect_uri(redirect_uri):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="آدرس کال‌بک بازگشت نامعتبر است."
@@ -297,9 +297,9 @@ async def oauth_token(
             detail={"error": "invalid_grant", "error_description": "کد احراز هویت نامعتبر است، قبلاً استفاده شده یا منقضی گردیده است."}
         )
 
-    # ۳. تطابق redirect_uri ارسالی با مقدار زمان ثبت کد (RFC 6749 Section 4.1.3)
-    if redirect_uri and code_data.get("redirect_uri"):
-        if redirect_uri.strip() != code_data["redirect_uri"].strip():
+    # ۳. تطابق دقیق redirect_uri ارسالی با مقدار زمان ثبت کد (RFC 6749 Section 4.1.3)
+    if code_data.get("redirect_uri"):
+        if not redirect_uri or redirect_uri != code_data["redirect_uri"]:
             logger.warning(f"تضاد redirect_uri در مبادله توکن: ارسالی='{redirect_uri}'، ثبت‌شده='{code_data['redirect_uri']}'")
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,

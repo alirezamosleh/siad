@@ -58,7 +58,7 @@ async def exchange_code_for_token(code: str) -> Optional[str]:
     }
 
     try:
-        async with httpx.AsyncClient(timeout=10.0, verify=False) as client:
+        async with httpx.AsyncClient(timeout=10.0, verify=True) as client:
             resp = await client.post(
                 settings.USW_TOKEN_URL,
                 data=payload,
@@ -97,7 +97,7 @@ async def fetch_userinfo(access_token: str) -> Optional[Dict[str, Any]]:
     }
 
     try:
-        async with httpx.AsyncClient(timeout=10.0, verify=False) as client:
+        async with httpx.AsyncClient(timeout=10.0, verify=True) as client:
             resp = await client.get(settings.USW_USERINFO_URL, headers=headers)
             if resp.status_code != 200:
                 logger.error(f"خطای دریافت اطلاعات کاربر از درگاه دولت من ({resp.status_code}): {resp.text}")

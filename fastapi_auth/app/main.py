@@ -29,16 +29,18 @@
 ================================================================================
 """
 
+import ipaddress
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
 from app.database import init_db, close_db
-from app.redis_client import init_redis, close_redis
+from app.redis_client import init_redis, close_redis, get_redis
 from app.routers import auth, usw, views, oauth
 
 # پیکربندی فرمت استاندارد ثبت گزارش‌ها و لاگ‌های سیستم در کنسول
@@ -94,8 +96,86 @@ app = FastAPI(
     redoc_url="/redoc",  # آدرس مستندات ساخت‌یافته ReDoc
 )
 
+# ==============================================================================
+# میان‌افزار سراسری محدودیت نرخ درخواست (Rate Limiting Middleware) بر بستر Redis:
+# سقف ۱۵ درخواست در دقیقه به ازای هر IP روی تمام مسیرهای حساس ورود و احراز هویت
+# ==============================================================================
+AUTH_POST_PATHS = {
+    "/api/login",
+    "/api/otp/send",
+    "/api/otp/verify",
+    "/api/forgot-password",
+    "/api/reset-password",
+    "/oauth/authorize",
+}
+AUTH_RATE_LIMIT = 15
+AUTH_RATE_WINDOW_SECONDS = 60
+
+_RATE_LIMIT_LUA = """
+local current = redis.call('INCR', KEYS[1])
+if current == 1 then
+    redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))
+end
+local ttl = redis.call('TTL', KEYS[1])
+if ttl < 0 then
+    redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))
+    ttl = tonumber(ARGV[1])
+end
+return {current, ttl}
+"""
+
+
+def _get_client_ip(request: Request) -> str:
+    """استخراج امن IP واقعی کلاینت (اعتماد به X-Real-IP فقط از سمت پروکسی داخلی/داکر)."""
+    peer_ip = request.client.host if request.client else "unknown"
+    try:
+        addr = ipaddress.ip_address(peer_ip)
+        is_trusted_proxy = addr.is_private or addr.is_loopback
+    except ValueError:
+        is_trusted_proxy = False
+
+    if is_trusted_proxy:
+        real_ip = request.headers.get("X-Real-IP")
+        if real_ip:
+            return real_ip.strip()
+        forwarded_for = request.headers.get("X-Forwarded-For")
+        if forwarded_for:
+            return forwarded_for.split(",")[0].strip()
+    return peer_ip
+
+
+@app.middleware("http")
+async def auth_rate_limit_middleware(request: Request, call_next):
+    normalized_path = request.url.path.rstrip("/") or "/"
+    if request.method == "POST" and normalized_path in AUTH_POST_PATHS:
+        ip = _get_client_ip(request)
+        redis_key = f"rl:ip:{ip}:{normalized_path}"
+        try:
+            redis = get_redis()
+            count, ttl = await redis.eval(_RATE_LIMIT_LUA, 1, redis_key, AUTH_RATE_WINDOW_SECONDS)
+            if int(count) > AUTH_RATE_LIMIT:
+                retry_after = max(1, int(ttl))
+                detail = f"تعداد تلاش‌ها بیش از حد مجاز است. لطفاً {retry_after} ثانیه دیگر مجدداً تلاش نمایید."
+                logger.warning(f"Rate limit exceeded ({count}/{AUTH_RATE_LIMIT}) for IP={ip} on {normalized_path}")
+                headers = {"Retry-After": str(retry_after)}
+                if normalized_path == "/oauth/authorize" and "text/html" in request.headers.get("accept", ""):
+                    html_body = (
+                        "<!doctype html><html lang='fa' dir='rtl'><head><meta charset='utf-8'>"
+                        "<title>محدودیت تعداد درخواست</title></head>"
+                        "<body style='font-family:sans-serif;text-align:center;padding:3rem;background:#fdf8f5;color:#333;'>"
+                        f"<h2>تعداد درخواست‌ها بیش از حد مجاز است</h2><p>{detail}</p>"
+                        "<p><a href='javascript:history.back()'>بازگشت به صفحه ورود</a></p></body></html>"
+                    )
+                    return HTMLResponse(content=html_body, status_code=429, headers=headers)
+                return JSONResponse(status_code=429, content={"detail": detail}, headers=headers)
+        except Exception as e:
+            logger.warning(f"خطا در بررسی Rate Limit ردیس برای {normalized_path}: {e}")
+
+    return await call_next(request)
+
+
 # میان‌افزار امنیت تبادلات بین دامنه‌ای (CORS Middleware):
-# دامنه‌های مجاز رسمی دانشگاه و پورت‌های محلی جهت پیشگیری از تضاد استاندارد مرورگرها
+# ثبت بعد از میان‌افزار Rate Limit تا پاسخ‌های 429 نیز هدرهای CORS را دریافت کنند
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[

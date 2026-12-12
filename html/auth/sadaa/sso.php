@@ -87,10 +87,20 @@ if (!empty($payload['wantsurl'])) {
     if (strpos($rawurl, '/') === 0 && strpos($rawurl, '//') !== 0 && strpos($rawurl, '/\\') !== 0) {
         $target = new \moodle_url($rawurl);
     } else {
-        // در صورت ارسال آدرس کامل، تنها اگر متعلق به همین دامنه مودل باشد پذیرفته می‌شود
+        // در صورت ارسال آدرس کامل، تنها با پروتکل مجاز، بدون userinfo و متعلق به دامنه دقیق مودل پذیرفته می‌شود
         $parsed = parse_url($rawurl);
         $moodlehost = parse_url($CFG->wwwroot, PHP_URL_HOST);
-        if (!empty($parsed['host']) && $parsed['host'] === $moodlehost) {
+        $moodlescheme = strtolower((string)parse_url($CFG->wwwroot, PHP_URL_SCHEME));
+        $scheme = strtolower((string)($parsed['scheme'] ?? ''));
+        $allowedschemes = ($moodlescheme === 'https') ? ['https'] : ['http', 'https'];
+        if (
+            is_array($parsed) &&
+            in_array($scheme, $allowedschemes, true) &&
+            empty($parsed['user']) &&
+            empty($parsed['pass']) &&
+            !empty($parsed['host']) &&
+            strtolower($parsed['host']) === strtolower((string)$moodlehost)
+        ) {
             $target = new \moodle_url($rawurl);
         }
     }

@@ -54,15 +54,61 @@
 
 <h5>{{{meetingdescription}}}</h5>
 
-{{#room}}
-    {{>mod_bigbluebuttonbn/room_view}}
-{{/room}}
+{{#usetabs}}
+    <ul class="nav nav-tabs mb-3" id="bbb-view-tabs-{{instanceid}}" role="tablist">
+        <li class="nav-item" role="presentation">
+            <a class="nav-link active"
+               id="bbb-tab-room-{{instanceid}}"
+               data-toggle="tab"
+               href="#bbb-pane-room-{{instanceid}}"
+               role="tab"
+               aria-controls="bbb-pane-room-{{instanceid}}"
+               aria-selected="true">
+                <i class="icon fa fa-video-camera fa-fw" aria-hidden="true"></i>
+                {{#str}}view_conference_action_join, mod_bigbluebuttonbn{{/str}}
+            </a>
+        </li>
+        <li class="nav-item" role="presentation">
+            <a class="nav-link"
+               id="bbb-tab-recordings-{{instanceid}}"
+               data-toggle="tab"
+               href="#bbb-pane-recordings-{{instanceid}}"
+               role="tab"
+               aria-controls="bbb-pane-recordings-{{instanceid}}"
+               aria-selected="false">
+                <i class="icon fa fa-play-circle fa-fw" aria-hidden="true"></i>
+                {{#str}}view_section_title_recordings, mod_bigbluebuttonbn{{/str}}
+            </a>
+        </li>
+    </ul>
+    <div class="tab-content" id="bbb-view-tab-content-{{instanceid}}">
+        <div class="tab-pane fade show active"
+             id="bbb-pane-room-{{instanceid}}"
+             role="tabpanel"
+             aria-labelledby="bbb-tab-room-{{instanceid}}">
+            {{#room}}
+                {{>mod_bigbluebuttonbn/room_view}}
+            {{/room}}
+        </div>
+        <div class="tab-pane fade"
+             id="bbb-pane-recordings-{{instanceid}}"
+             role="tabpanel"
+             aria-labelledby="bbb-tab-recordings-{{instanceid}}">
+            {{#recordings}}
+                {{>mod_bigbluebuttonbn/recordings_session}}
+            {{/recordings}}
+        </div>
+    </div>
+{{/usetabs}}
+{{^usetabs}}
+    {{#room}}
+        {{>mod_bigbluebuttonbn/room_view}}
+    {{/room}}
 
-
-
-{{#recordings}}
-    {{>mod_bigbluebuttonbn/recordings_session}}
-{{/recordings}}
+    {{#recordings}}
+        {{>mod_bigbluebuttonbn/recordings_session}}
+    {{/recordings}}
+{{/usetabs}}
 
 {{#js}}
 require(['mod_bigbluebuttonbn/rooms'], function(rooms) {
@@ -73,3 +119,39 @@ require(['mod_bigbluebuttonbn/rooms'], function(rooms) {
         );
     });
 {{/js}}
+{{#usetabs}}
+{{#js}}
+require(['jquery'], function($) {
+    var recordingsTab = document.getElementById('bbb-tab-recordings-{{instanceid}}');
+    var recordingsPane = document.getElementById('bbb-pane-recordings-{{instanceid}}');
+    if (!recordingsTab || !recordingsPane) {
+        return;
+    }
+    var loaded = false;
+    var loadRecordingsOnce = function() {
+        if (loaded) {
+            return;
+        }
+        var tableNode = recordingsPane.querySelector('[data-bbbid]');
+        if (!tableNode || !tableNode.id) {
+            return;
+        }
+        loaded = true;
+        var searchFormSelector = tableNode.getAttribute('data-search-form') || '';
+        require(['mod_bigbluebuttonbn/recordings', 'core/inplace_editable'], function(recordings) {
+            recordings.init('#' + tableNode.id, searchFormSelector);
+        });
+    };
+
+    $(recordingsTab).on('shown.bs.tab', loadRecordingsOnce);
+    recordingsTab.addEventListener('click', function() {
+        window.setTimeout(loadRecordingsOnce, 50);
+    });
+
+    if (window.location.hash === '#recordings' || window.location.hash === '#bbb-pane-recordings-{{instanceid}}') {
+        $(recordingsTab).tab('show');
+        loadRecordingsOnce();
+    }
+});
+{{/js}}
+{{/usetabs}}

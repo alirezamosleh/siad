@@ -97,25 +97,38 @@ class view_page implements renderable, templatable {
         }
 
         $templatedata->recordingwarnings = [];
-        $check = new cronrunning();
-        $result = $check->get_result();
-        if ($result->get_status() != result::OK && $this->instance->is_moderator()) {
-            $templatedata->recordingwarnings[] = (new notification(
-                get_string('view_message_cron_disabled', 'mod_bigbluebuttonbn',
-                    $result->get_summary()),
-                notification::NOTIFY_ERROR,
-                false
-            ))->export_for_template($output);
+        if ($this->instance->is_moderator()) {
+            $check = new cronrunning();
+            $result = $check->get_result();
+            if ($result->get_status() != result::OK) {
+                $templatedata->recordingwarnings[] = (new notification(
+                    get_string('view_message_cron_disabled', 'mod_bigbluebuttonbn',
+                        $result->get_summary()),
+                    notification::NOTIFY_ERROR,
+                    false
+                ))->export_for_template($output);
+            }
         }
         if ($this->instance->is_feature_enabled('showrecordings') && $this->instance->is_recorded()) {
             $recordings = new recordings_session($this->instance);
             $templatedata->recordings = $recordings->export_for_template($output);
+            if (!empty($templatedata->recordingwarnings)) {
+                $templatedata->recordings->recordingwarnings = $templatedata->recordingwarnings;
+            }
         } else if ($this->instance->is_type_recordings_only()) {
             $templatedata->recordingwarnings[] = (new notification(
                 get_string('view_message_recordings_disabled', 'mod_bigbluebuttonbn'),
                 notification::NOTIFY_WARNING,
                 false
             ))->export_for_template($output);
+        }
+
+        // Separate room entry and recordings into independent tabs when both exist,
+        // and lazy-load the recordings table only when the user opens the recordings tab.
+        $templatedata->usetabs = !empty($templatedata->room) && !empty($templatedata->recordings);
+        if ($templatedata->usetabs) {
+            $templatedata->recordings->lazyload = true;
+            $templatedata->recordings->hidetitle = true;
         }
 
         return $templatedata;
