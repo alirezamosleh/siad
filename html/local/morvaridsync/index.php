@@ -126,11 +126,14 @@ if ($run) {
         exit;
     }
 
+    $triggeruserid = (int)$USER->id;
+    \core\session\manager::write_close();
+    @ignore_user_abort(true);
     @set_time_limit(0);
     raise_memory_limit(MEMORY_EXTRA);
 
     $orchestrator = new \local_morvaridsync\sync\orchestrator();
-    $log = $orchestrator->run((int)$USER->id, $options);
+    $log = $orchestrator->run($triggeruserid, $options);
 
     echo $OUTPUT->notification(
         get_string('syncrunning', 'local_morvaridsync') .
@@ -332,10 +335,6 @@ echo html_writer::link($diagurl, get_string('run_diagnostics', 'local_morvaridsy
 echo html_writer::end_div();
 
 echo html_writer::end_div(); // End action section
-
-echo html_writer::end_tag('form');
-echo html_writer::end_div(); // card-body
-echo html_writer::end_div(); // card
 
 echo html_writer::end_tag('form');
 echo html_writer::end_div(); // card-body

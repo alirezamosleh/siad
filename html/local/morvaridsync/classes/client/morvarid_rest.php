@@ -33,6 +33,9 @@ class morvarid_rest {
     /** @var string */
     protected $httpmethod;
 
+    /** @var \curl|null Shared curl instance for connection reuse */
+    protected $sharedcurl = null;
+
     /**
      * Constructor.
      */
@@ -73,19 +76,14 @@ class morvarid_rest {
     }
 
     /**
-     * Call a Morvarid method.
+     * Build Morvarid query array from method and parameters.
      *
      * @param string $method
-     * @param array $params Indexed or associative InParam values
-     * @param bool $omit_empty Omit empty/null InParam keys
-     * @return array List of row arrays (normalized)
-     * @throws \moodle_exception
+     * @param array $params
+     * @param bool $omit_empty
+     * @return array
      */
-    public function call(string $method, array $params = [], bool $omit_empty = true): array {
-        if (!$this->is_configured()) {
-            throw new \moodle_exception('error_notconfigured', 'local_morvaridsync');
-        }
-
+    protected function build_query(string $method, array $params = [], bool $omit_empty = true): array {
         $query = [
             'inUserName' => $this->username,
             'inPassword' => $this->password,
@@ -108,16 +106,40 @@ class morvarid_rest {
             $i++;
         }
 
-        $curl = new \curl([
-            'timeout' => 120,
-            'connecttimeout' => 30,
-            'CURLOPT_FOLLOWLOCATION' => true,
-            'CURLOPT_SSL_VERIFYPEER' => false,
-            'CURLOPT_SSL_VERIFYHOST' => false,
-        ]);
+        return $query;
+    }
+
+    /**
+     * Call a Morvarid method.
+     *
+     * @param string $method
+     * @param array $params Indexed or associative InParam values
+     * @param bool $omit_empty Omit empty/null InParam keys
+     * @return array List of row arrays (normalized)
+     * @throws \moodle_exception
+     */
+    public function call(string $method, array $params = [], bool $omit_empty = true): array {
+        if (!$this->is_configured()) {
+            throw new \moodle_exception('error_notconfigured', 'local_morvaridsync');
+        }
+
+        $query = $this->build_query($method, $params, $omit_empty);
+
+        if ($this->sharedcurl === null) {
+            $this->sharedcurl = new \curl([
+                'timeout' => 90,
+                'connecttimeout' => 20,
+                'CURLOPT_FOLLOWLOCATION' => true,
+                'CURLOPT_SSL_VERIFYPEER' => false,
+                'CURLOPT_SSL_VERIFYHOST' => false,
+            ]);
+        }
+        $curl = $this->sharedcurl;
+        $curl->resetHeader();
         $curl->setHeader([
             'Accept: application/json, text/plain, text/xml, application/xml, */*',
             'User-Agent: Moodle-MorvaridSync/1.0',
+            'Connection: keep-alive',
         ]);
 
         $endpoint = $this->get_endpoint_url();
@@ -153,6 +175,167 @@ class morvarid_rest {
         }
 
         return $this->normalize_response((string)$raw, $method);
+    }
+
+    /**
+     * Execute multiple Morvarid REST calls concurrently via curl_multi with persistent TLS keep-alive.
+     * Dramatically reduces wall-clock latency when querying hundreds of offer codes (کد مشخصه).
+     *
+     * @param array $requests Keyed list of ['method' => string, 'params' => array, 'omit_empty' => bool]
+     * @param int $concurrency Maximum concurrent HTTP connections
+     * @return array Keyed list of ['ok' => bool, 'rows' => array, 'error' => string|null]
+     */
+    public function call_batch(array $requests, int $concurrency = 10): array {
+        global $CFG;
+
+        if (empty($requests)) {
+            return [];
+        }
+        if (!$this->is_configured()) {
+            throw new \moodle_exception('error_notconfigured', 'local_morvaridsync');
+        }
+
+        if (!function_exists('curl_multi_init') || count($requests) === 1) {
+            $results = [];
+            foreach ($requests as $reqkey => $spec) {
+                try {
+                    $rows = $this->call(
+                        (string)$spec['method'],
+                        (array)($spec['params'] ?? []),
+                        (bool)($spec['omit_empty'] ?? true)
+                    );
+                    $results[$reqkey] = ['ok' => true, 'rows' => $rows, 'error' => null];
+                } catch (\Throwable $e) {
+                    $results[$reqkey] = ['ok' => false, 'rows' => [], 'error' => $e->getMessage()];
+                }
+            }
+            return $results;
+        }
+
+        $concurrency = max(1, min(20, $concurrency));
+        $endpoint = $this->get_endpoint_url();
+        $mh = curl_multi_init();
+        if (function_exists('curl_multi_setopt') && defined('CURLMOPT_MAX_TOTAL_CONNECTIONS')) {
+            @curl_multi_setopt($mh, CURLMOPT_MAX_TOTAL_CONNECTIONS, $concurrency);
+        }
+
+        $queue = [];
+        foreach ($requests as $reqkey => $spec) {
+            $queue[] = [$reqkey, $spec];
+        }
+
+        $results = [];
+        $activehandles = [];
+        $qindex = 0;
+        $qtotal = count($queue);
+
+        $makehandle = function (array $spec) use ($endpoint, $CFG) {
+            $method = (string)$spec['method'];
+            $params = (array)($spec['params'] ?? []);
+            $omitempty = (bool)($spec['omit_empty'] ?? true);
+            $query = $this->build_query($method, $params, $omitempty);
+
+            $ch = curl_init();
+            $headers = [
+                'Accept: application/json, text/plain, text/xml, application/xml, */*',
+                'User-Agent: Moodle-MorvaridSync/1.0',
+                'Connection: keep-alive',
+            ];
+
+            if ($this->httpmethod === 'POST') {
+                curl_setopt($ch, CURLOPT_URL, $endpoint);
+                curl_setopt($ch, CURLOPT_POST, true);
+                curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($query, '', '&', PHP_QUERY_RFC3986));
+            } else {
+                $url = $endpoint . '?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986);
+                curl_setopt($ch, CURLOPT_URL, $url);
+            }
+
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_FOLLOWLOCATION => true,
+                CURLOPT_MAXREDIRS => 3,
+                CURLOPT_CONNECTTIMEOUT => 20,
+                CURLOPT_TIMEOUT => 60,
+                CURLOPT_SSL_VERIFYPEER => false,
+                CURLOPT_SSL_VERIFYHOST => 0,
+                CURLOPT_HTTPHEADER => $headers,
+            ]);
+
+            if (!empty($CFG->proxyhost) && (empty($CFG->proxybypass) || !is_proxybypass($endpoint))) {
+                curl_setopt($ch, CURLOPT_PROXY, $CFG->proxyhost);
+                if (!empty($CFG->proxyport)) {
+                    curl_setopt($ch, CURLOPT_PROXYPORT, (int)$CFG->proxyport);
+                }
+                if (!empty($CFG->proxyuser)) {
+                    curl_setopt($ch, CURLOPT_PROXYUSERPWD, $CFG->proxyuser . ':' . ($CFG->proxypassword ?? ''));
+                }
+            }
+
+            return $ch;
+        };
+
+        while ($qindex < $qtotal || !empty($activehandles)) {
+            while ($qindex < $qtotal && count($activehandles) < $concurrency) {
+                [$reqkey, $spec] = $queue[$qindex++];
+                $ch = $makehandle($spec);
+                $hid = (int)$ch;
+                $activehandles[$hid] = [
+                    'ch' => $ch,
+                    'key' => $reqkey,
+                    'method' => (string)$spec['method'],
+                ];
+                curl_multi_add_handle($mh, $ch);
+            }
+
+            do {
+                $mrc = curl_multi_exec($mh, $stillrunning);
+            } while ($mrc === CURLM_CALL_MULTI_PERFORM);
+
+            while ($info = curl_multi_info_read($mh)) {
+                $ch = $info['handle'];
+                $hid = (int)$ch;
+                $meta = $activehandles[$hid] ?? null;
+                unset($activehandles[$hid]);
+
+                $raw = curl_multi_getcontent($ch);
+                $httpcode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                $curlerr = curl_error($ch);
+
+                curl_multi_remove_handle($mh, $ch);
+                curl_close($ch);
+
+                if ($meta === null) {
+                    continue;
+                }
+
+                $rkey = $meta['key'];
+                $rmethod = $meta['method'];
+
+                if ($info['result'] !== CURLE_OK || ($httpcode && ($httpcode < 200 || $httpcode >= 300))) {
+                    $errmsg = $curlerr !== ''
+                        ? "cURL error for {$rmethod}: {$curlerr}"
+                        : "Morvarid HTTP {$httpcode} for {$rmethod}: " . substr((string)$raw, 0, 300);
+                    $results[$rkey] = ['ok' => false, 'rows' => [], 'error' => $errmsg];
+                } else {
+                    try {
+                        $rows = $this->normalize_response((string)$raw, $rmethod);
+                        $results[$rkey] = ['ok' => true, 'rows' => $rows, 'error' => null];
+                    } catch (\Throwable $e) {
+                        $results[$rkey] = ['ok' => false, 'rows' => [], 'error' => $e->getMessage()];
+                    }
+                }
+            }
+
+            if ($stillrunning > 0 && ($qindex >= $qtotal || count($activehandles) >= $concurrency)) {
+                if (curl_multi_select($mh, 0.5) === -1) {
+                    usleep(10000);
+                }
+            }
+        }
+
+        curl_multi_close($mh);
+        return $results;
     }
 
     /**
@@ -589,6 +772,7 @@ class morvarid_rest {
                 ];
                 if (in_array($norm, $idfields, true)) {
                     $value = self::normalize_digits($value);
+                    $value = trim($value, " \t\n\r\0\x0B,;");
                 }
             }
 
@@ -676,6 +860,12 @@ class morvarid_rest {
     }
 
     public function workbook_info2(string $course, string $group, string $term, string $offerid = ''): array {
+        if ($offerid !== '' && $course === '' && $group === '') {
+            return $this->call('Stu_Lms_Rest_WorkBookInfo2', [
+                'InParam3' => $term,
+                'InParam4' => $offerid,
+            ]);
+        }
         $params = [$course, $group, $term];
         if ($offerid !== '') {
             $params[] = $offerid;
@@ -683,7 +873,40 @@ class morvarid_rest {
         return $this->call('Stu_Lms_Rest_WorkBookInfo2', $params);
     }
 
+    /**
+     * Fetch WorkBookInfo2 concurrently for multiple offer IDs (کد مشخصه) in a single term.
+     *
+     * @param string $term
+     * @param array $offerids List of real GroupCode / offer_id strings
+     * @param int $concurrency
+     * @return array Keyed by offer_id => ['ok' => bool, 'rows' => array, 'error' => string|null]
+     */
+    public function workbook_info2_batch(string $term, array $offerids, int $concurrency = 10): array {
+        $requests = [];
+        foreach ($offerids as $oid) {
+            $oid = trim((string)$oid);
+            if ($oid === '') {
+                continue;
+            }
+            $requests[$oid] = [
+                'method' => 'Stu_Lms_Rest_WorkBookInfo2',
+                'params' => [
+                    'InParam3' => $term,
+                    'InParam4' => $oid,
+                ],
+                'omit_empty' => true,
+            ];
+        }
+        return $this->call_batch($requests, $concurrency);
+    }
+
     public function offer_teach(string $course, string $group, string $term, string $offerid = ''): array {
+        if ($offerid !== '' && $course === '' && $group === '') {
+            return $this->call('Stu_Lms_Rest_OfferTeach', [
+                'InParam3' => $term,
+                'InParam4' => $offerid,
+            ]);
+        }
         $params = [$course, $group, $term];
         if ($offerid !== '') {
             $params[] = $offerid;

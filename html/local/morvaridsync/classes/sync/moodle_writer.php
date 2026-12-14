@@ -35,6 +35,24 @@ class moodle_writer {
     /** @var string|null Cached default calendar type for synced users */
     protected $defaultcalendartype = null;
 
+    /** @var array<string, int> Per-run cache of ensured user IDs keyed by "role:code" */
+    protected $usercache = [];
+
+    /** @var array<string, int|null> Per-run read-only lookup cache keyed by "role:code" */
+    protected $existinglookupcache = [];
+
+    /** @var array<string, int> Cached role IDs by shortname */
+    protected $roleidcache = [];
+
+    /** @var array<int, \stdClass> Cached manual enrol instance per courseid */
+    protected $manualinstancecache = [];
+
+    /** @var array<int, array<int, int>> Cached user_enrolments status map keyed by enrolid => [userid => status] */
+    protected $courseenrolcache = [];
+
+    /** @var int|null|false Cached user_info_field id for nationalid (false = not yet loaded, null = missing) */
+    protected $nationalidfieldid = false;
+
     /**
      * Constructor.
      */
@@ -98,10 +116,12 @@ class moodle_writer {
         global $DB;
 
         $prefix = (string)(get_config('local_morvaridsync', 'course_idnumber_prefix') ?: 'mv-');
-        $offerid = (string)($offer['offer_id'] ?? $offer['offered_course_code'] ?? '');
-        $coursecode = (string)($offer['course_code'] ?? $offer['offered_course_code'] ?? '');
-        $group = (string)($offer['group_no'] ?? '1');
-        $coursename = morvarid_rest::normalize_persian_text((string)($offer['course_name'] ?? ($coursecode !== '' ? ('درس ' . $coursecode) : 'درس ارائه شده')));
+        $offerid = trim((string)($offer['offer_id'] ?? $offer['offered_course_code'] ?? ''));
+        $coursecode = trim((string)($offer['course_code'] ?? $offer['offered_course_code'] ?? ''));
+        $rawgroup = trim((string)($offer['group_no'] ?? ''));
+        $group = $rawgroup !== '' ? $rawgroup : '1';
+        $rawcoursename = morvarid_rest::normalize_persian_text((string)($offer['course_name'] ?? ''));
+        $coursename = $rawcoursename !== '' ? $rawcoursename : ($coursecode !== '' ? ('درس ' . $coursecode) : 'درس ارائه شده');
 
         if ($offerid === '') {
             $offerid = "{$coursecode}-{$group}";
@@ -120,7 +140,8 @@ class moodle_writer {
 
         if ($course) {
             $update = false;
-            if ($course->fullname !== $fullname) {
+            $canupdatefullname = $rawcoursename !== '' && ($rawgroup !== '' || strpos((string)$course->fullname, 'گروه ') === false);
+            if ($canupdatefullname && $course->fullname !== $fullname) {
                 $course->fullname = $fullname;
                 $update = true;
             }
@@ -393,8 +414,16 @@ class moodle_writer {
         global $CFG, $DB;
 
         $codekey = $role === 'teacher' ? 'teacher_code' : 'student_code';
-        $code = (string)($person[$codekey] ?? $person['username'] ?? '');
-        $nationalid = preg_replace('/\D+/', '', (string)($person['national_id'] ?? ''));
+        $code = trim((string)($person[$codekey] ?? $person['username'] ?? ''), " \t\n\r\0\x0B,;");
+        if ($code !== '' && isset($this->usercache[$role . ':' . $code])) {
+            return $this->usercache[$role . ':' . $code];
+        }
+
+        $rawnationalid = preg_replace('/\D+/', '', (string)($person['national_id'] ?? ''));
+        // Ignore dummy placeholder national IDs used for international students (e.g. 9999999999, 0000000000)
+        // so distinct students never collide on idnumber/nationalid lookup.
+        $isdummynationalid = ($rawnationalid !== '' && (bool)preg_match('/^(\d)\1{7,}$/', $rawnationalid));
+        $nationalid = $isdummynationalid ? '' : $rawnationalid;
         $firstname = morvarid_rest::normalize_persian_text(trim((string)($person['firstname'] ?? '')));
         $lastname = morvarid_rest::normalize_persian_text(trim((string)($person['lastname'] ?? '')));
 
@@ -507,6 +536,8 @@ class moodle_writer {
             if ($code !== '') {
                 $maptype = $role === 'teacher' ? mapper::TYPE_USER_TEACHER : mapper::TYPE_USER_STUDENT;
                 mapper::set($maptype, $code, (int)$user->id, $termcode, $person);
+                $this->usercache[$role . ':' . $code] = (int)$user->id;
+                $this->existinglookupcache[$role . ':' . $code] = (int)$user->id;
             }
             return (int)$user->id;
         }
@@ -555,8 +586,147 @@ class moodle_writer {
         if ($code !== '') {
             $maptype = $role === 'teacher' ? mapper::TYPE_USER_TEACHER : mapper::TYPE_USER_STUDENT;
             mapper::set($maptype, $code, $userid, $termcode, $person);
+            $this->usercache[$role . ':' . $code] = (int)$userid;
+            $this->existinglookupcache[$role . ':' . $code] = (int)$userid;
         }
         return $userid;
+    }
+
+    /**
+     * Read-only lookup of an existing Moodle user ID for a Morvarid person record (used for suspension checks
+     * without creating or modifying accounts that were excluded by active sync filters).
+     *
+     * @param array $person
+     * @param string $role
+     * @return int|null
+     */
+    public function resolve_existing_user_id(array $person, string $role = 'student'): ?int {
+        global $CFG, $DB;
+
+        $codekey = $role === 'teacher' ? 'teacher_code' : 'student_code';
+        $code = trim((string)($person[$codekey] ?? $person['code'] ?? $person['username'] ?? ''), " \t\n\r\0\x0B,;");
+        $cachekey = $role . ':' . $code;
+
+        if ($code !== '') {
+            if (isset($this->usercache[$cachekey])) {
+                return $this->usercache[$cachekey];
+            }
+            if (array_key_exists($cachekey, $this->existinglookupcache)) {
+                return $this->existinglookupcache[$cachekey];
+            }
+        }
+
+        $rawnationalid = preg_replace('/\D+/', '', (string)($person['national_id'] ?? ''));
+        $isdummy = ($rawnationalid !== '' && (bool)preg_match('/^(\d)\1{7,}$/', $rawnationalid));
+        $nationalid = $isdummy ? '' : $rawnationalid;
+
+        $userid = null;
+        if ($code !== '') {
+            $maptype = $role === 'teacher' ? mapper::TYPE_USER_TEACHER : mapper::TYPE_USER_STUDENT;
+            $mapped = mapper::get_moodle_id($maptype, $code);
+            if ($mapped) {
+                $userid = (int)$mapped;
+            }
+            if (!$userid) {
+                $uid = $DB->get_field('user', 'id', [
+                    'username' => \core_text::strtolower($code),
+                    'mnethostid' => $CFG->mnet_localhost_id,
+                    'deleted' => 0,
+                ]);
+                if ($uid !== false) {
+                    $userid = (int)$uid;
+                }
+            }
+        }
+
+        if (!$userid && $nationalid !== '') {
+            $uid = $DB->get_field('user', 'id', [
+                'idnumber' => $nationalid,
+                'mnethostid' => $CFG->mnet_localhost_id,
+                'deleted' => 0,
+            ]);
+            if ($uid !== false) {
+                $userid = (int)$uid;
+            } else {
+                $found = $this->find_by_national_id($nationalid);
+                if ($found) {
+                    $userid = (int)$found->id;
+                }
+            }
+        }
+
+        if ($code !== '') {
+            $this->existinglookupcache[$cachekey] = $userid;
+        }
+        return $userid;
+    }
+
+    /**
+     * Get or create manual enrolment instance for a course (cached in memory).
+     *
+     * @param int $courseid
+     * @return \stdClass|null
+     */
+    protected function get_manual_enrol_instance(int $courseid): ?\stdClass {
+        global $DB;
+
+        if (isset($this->manualinstancecache[$courseid])) {
+            return $this->manualinstancecache[$courseid];
+        }
+
+        $enrol = enrol_get_plugin('manual');
+        if (!$enrol) {
+            return null;
+        }
+
+        $instances = enrol_get_instances($courseid, true);
+        $instance = null;
+        foreach ($instances as $inst) {
+            if ($inst->enrol === 'manual') {
+                $instance = $inst;
+                break;
+            }
+        }
+        if (!$instance) {
+            $course = $DB->get_record('course', ['id' => $courseid], '*', MUST_EXIST);
+            $fields = [
+                'status' => ENROL_INSTANCE_ENABLED,
+                'roleid' => $this->get_role_id('student'),
+            ];
+            $enrol->add_instance($course, $fields);
+            $instances = enrol_get_instances($courseid, true);
+            foreach ($instances as $inst) {
+                if ($inst->enrol === 'manual') {
+                    $instance = $inst;
+                    break;
+                }
+            }
+        }
+
+        if ($instance) {
+            $this->manualinstancecache[$courseid] = $instance;
+        }
+        return $instance;
+    }
+
+    /**
+     * Resolve role ID by shortname (cached in memory).
+     *
+     * @param string $shortname
+     * @return int
+     */
+    protected function get_role_id(string $shortname): int {
+        global $DB;
+
+        if (isset($this->roleidcache[$shortname])) {
+            return $this->roleidcache[$shortname];
+        }
+        $roleid = $DB->get_field('role', 'id', ['shortname' => $shortname]);
+        if (!$roleid && $shortname !== 'student') {
+            $roleid = $DB->get_field('role', 'id', ['shortname' => 'student']);
+        }
+        $this->roleidcache[$shortname] = (int)$roleid;
+        return (int)$roleid;
     }
 
     /**
@@ -576,48 +746,32 @@ class moodle_writer {
             return;
         }
 
-        $instances = enrol_get_instances($courseid, true);
-        $instance = null;
-        foreach ($instances as $inst) {
-            if ($inst->enrol === 'manual') {
-                $instance = $inst;
-                break;
-            }
-        }
-        if (!$instance) {
-            $course = $DB->get_record('course', ['id' => $courseid], '*', MUST_EXIST);
-            $fields = [
-                'status' => ENROL_INSTANCE_ENABLED,
-                'roleid' => $DB->get_field('role', 'id', ['shortname' => 'student']),
-            ];
-            $enrol->add_instance($course, $fields);
-            $instances = enrol_get_instances($courseid, true);
-            foreach ($instances as $inst) {
-                if ($inst->enrol === 'manual') {
-                    $instance = $inst;
-                    break;
-                }
-            }
-        }
+        $instance = $this->get_manual_enrol_instance($courseid);
         if (!$instance) {
             $this->stats->errors++;
             return;
         }
 
-        $roleid = $DB->get_field('role', 'id', ['shortname' => $roleshortname]);
-        if (!$roleid) {
-            $roleid = $DB->get_field('role', 'id', ['shortname' => 'student']);
+        $enrolid = (int)$instance->id;
+        if (!isset($this->courseenrolcache[$enrolid])) {
+            $records = $DB->get_records('user_enrolments', ['enrolid' => $enrolid], '', 'userid, status');
+            $this->courseenrolcache[$enrolid] = [];
+            foreach ($records as $rec) {
+                $this->courseenrolcache[$enrolid][(int)$rec->userid] = (int)$rec->status;
+            }
         }
 
-        $ue = $DB->get_record('user_enrolments', ['enrolid' => $instance->id, 'userid' => $userid]);
-        if ($ue) {
-            // Reactivate if previously suspended.
-            if ((int)$ue->status !== ENROL_USER_ACTIVE) {
+        $roleid = $this->get_role_id($roleshortname);
+
+        if (array_key_exists($userid, $this->courseenrolcache[$enrolid])) {
+            if ($this->courseenrolcache[$enrolid][$userid] !== ENROL_USER_ACTIVE) {
                 $enrol->update_user_enrol($instance, $userid, ENROL_USER_ACTIVE);
+                $this->courseenrolcache[$enrolid][$userid] = ENROL_USER_ACTIVE;
                 $this->stats->updated++;
             }
         } else {
             $enrol->enrol_user($instance, $userid, $roleid);
+            $this->courseenrolcache[$enrolid][$userid] = ENROL_USER_ACTIVE;
             $this->stats->enrolled++;
         }
     }
@@ -637,30 +791,36 @@ class moodle_writer {
             return false;
         }
 
-        $instances = enrol_get_instances($courseid, true);
-        foreach ($instances as $instance) {
-            if ($instance->enrol === 'manual') {
-                $ue = $DB->get_record('user_enrolments', [
-                    'enrolid' => $instance->id,
-                    'userid' => $userid,
-                ]);
-                if ($ue && (int)$ue->status !== ENROL_USER_SUSPENDED) {
-                    $enrol->update_user_enrol($instance, $userid, ENROL_USER_SUSPENDED);
-                    $this->stats->suspended++;
-                    return true;
-                }
+        $instance = $this->get_manual_enrol_instance($courseid);
+        if (!$instance) {
+            return false;
+        }
+
+        $enrolid = (int)$instance->id;
+        $ue = $DB->get_record('user_enrolments', [
+            'enrolid' => $enrolid,
+            'userid' => $userid,
+        ]);
+        if ($ue && (int)$ue->status !== ENROL_USER_SUSPENDED) {
+            $enrol->update_user_enrol($instance, $userid, ENROL_USER_SUSPENDED);
+            if (isset($this->courseenrolcache[$enrolid])) {
+                $this->courseenrolcache[$enrolid][$userid] = ENROL_USER_SUSPENDED;
             }
+            $this->stats->suspended++;
+            return true;
         }
         return false;
     }
 
     /**
      * Get active enrolled user IDs in a course under manual enrolment.
+     * By default excludes teachers/managers so student suspension checks never suspend course instructors.
      *
      * @param int $courseid
+     * @param bool $studentsonly
      * @return array List of user IDs
      */
-    public function get_active_enrolled_user_ids(int $courseid): array {
+    public function get_active_enrolled_user_ids(int $courseid, bool $studentsonly = true): array {
         global $DB;
 
         $instances = enrol_get_instances($courseid, true);
@@ -675,11 +835,54 @@ class moodle_writer {
             return [];
         }
 
-        $records = $DB->get_records('user_enrolments', [
+        if (!$studentsonly) {
+            $records = $DB->get_records('user_enrolments', [
+                'enrolid' => $manualid,
+                'status' => ENROL_USER_ACTIVE,
+            ], '', 'userid');
+            return array_map('intval', array_keys($records));
+        }
+
+        $context = \context_course::instance($courseid, IGNORE_MISSING);
+        if (!$context) {
+            return [];
+        }
+
+        $sql = "SELECT DISTINCT ue.userid
+                  FROM {user_enrolments} ue
+                 WHERE ue.enrolid = :enrolid
+                   AND ue.status = :active
+                   AND NOT EXISTS (
+                       SELECT 1
+                         FROM {role_assignments} ra
+                         JOIN {role} r ON r.id = ra.roleid
+                        WHERE ra.contextid = :ctxid
+                          AND ra.userid = ue.userid
+                          AND r.shortname IN ('editingteacher', 'teacher', 'manager')
+                   )";
+        $records = $DB->get_records_sql($sql, [
             'enrolid' => $manualid,
-            'status' => ENROL_USER_ACTIVE,
-        ], '', 'userid');
+            'active' => ENROL_USER_ACTIVE,
+            'ctxid' => $context->id,
+        ]);
         return array_map('intval', array_keys($records));
+    }
+
+    /**
+     * Resolve cached user_info_field ID for national ID custom profile field.
+     *
+     * @return int|null
+     */
+    protected function get_national_id_field_id(): ?int {
+        global $DB;
+
+        if ($this->nationalidfieldid !== false) {
+            return $this->nationalidfieldid;
+        }
+        $shortname = get_config('local_morvaridsync', 'nationalidfield') ?: 'nationalid';
+        $field = $DB->get_record('user_info_field', ['shortname' => $shortname]);
+        $this->nationalidfieldid = $field ? (int)$field->id : null;
+        return $this->nationalidfieldid;
     }
 
     /**
@@ -689,9 +892,8 @@ class moodle_writer {
     protected function find_by_national_id(string $nationalid): ?\stdClass {
         global $CFG, $DB;
 
-        $shortname = get_config('local_morvaridsync', 'nationalidfield') ?: 'nationalid';
-        $field = $DB->get_record('user_info_field', ['shortname' => $shortname]);
-        if (!$field) {
+        $fieldid = $this->get_national_id_field_id();
+        if (!$fieldid) {
             return null;
         }
         $sql = "SELECT u.*
@@ -699,7 +901,7 @@ class moodle_writer {
                   JOIN {user_info_data} d ON d.userid = u.id AND d.fieldid = :fieldid
                  WHERE d.data = :data AND u.deleted = 0 AND u.mnethostid = :m";
         $user = $DB->get_record_sql($sql, [
-            'fieldid' => $field->id,
+            'fieldid' => $fieldid,
             'data' => $nationalid,
             'm' => $CFG->mnet_localhost_id,
         ]);
@@ -713,12 +915,11 @@ class moodle_writer {
     protected function set_national_id(int $userid, string $nationalid): void {
         global $DB;
 
-        $shortname = get_config('local_morvaridsync', 'nationalidfield') ?: 'nationalid';
-        $field = $DB->get_record('user_info_field', ['shortname' => $shortname]);
-        if (!$field) {
+        $fieldid = $this->get_national_id_field_id();
+        if (!$fieldid) {
             return;
         }
-        $existing = $DB->get_record('user_info_data', ['userid' => $userid, 'fieldid' => $field->id]);
+        $existing = $DB->get_record('user_info_data', ['userid' => $userid, 'fieldid' => $fieldid]);
         if ($existing) {
             if ($existing->data !== $nationalid) {
                 $existing->data = $nationalid;
@@ -728,7 +929,7 @@ class moodle_writer {
         }
         $DB->insert_record('user_info_data', (object)[
             'userid' => $userid,
-            'fieldid' => $field->id,
+            'fieldid' => $fieldid,
             'data' => $nationalid,
             'dataformat' => 0,
         ]);
